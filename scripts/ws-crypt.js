@@ -92,14 +92,13 @@ class WsCrypto {
   push(chunk) {
     if (this.invalidStream) return Buffer.alloc(0);
     if (!Buffer.isBuffer(chunk) || this.buf.length + chunk.length > MAX_BUFFER_BYTES) {
-      this.buf = Buffer.alloc(0); this.invalidStream = true; this.rejected++;
+      this.buf = Buffer.alloc(0); this.frameStorage = null; this.invalidStream = true; this.rejected++;
       this.lastFailureCode = 'ws-buffer-too-large'; return Buffer.alloc(0);
     }
-    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
 
     let parsed;
     try {
-      parsed = wsf.parseFrames(this.buf, { strict: true, maxPayloadBytes: MAX_FRAME_BYTES, maxFrames: MAX_FRAMES_PER_BATCH });
+      parsed = wsf.readBatch(this, this.buf, chunk, { strict: true, maxPayloadBytes: MAX_FRAME_BYTES, maxFrames: MAX_FRAMES_PER_BATCH });
     } catch (err) {
       // A malformed encrypted stream must never bypass the transform.
       this.buf = Buffer.alloc(0);

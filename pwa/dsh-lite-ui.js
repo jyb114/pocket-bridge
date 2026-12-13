@@ -700,6 +700,7 @@
       chat: $('chat'), composer: $('composer'), composerPicks: $('composer-picks'),
       transcript: $('transcript'), mobileHeading: $('mobile-chat-heading'), mobileConnection: $('mobile-connection'),
       mobileActivityReturn: $('mobile-activity-return'),
+      quickPicks: { model: $('quick-model'), perm: $('quick-perm') }, quickActivity: $('quick-activity'),
       mobileSessionMenu: $('mobile-session-menu'), composerOptions: $('composer-options-toggle'), composerOptionsLabel: $('composer-options-label'),
       composerConnection: $('composer-connection'), composerBalance: $('composer-balance'),
       input: $('message-input'), send: $('send-button'),
@@ -1196,6 +1197,7 @@
       refs.stop.hidden = !state.running || typeof adapter.cancelSession !== 'function';
       refs.stop.disabled = !ready || state.stopping;
       refs.stop.textContent = state.stopping ? t('正在停止…') : t('停止');
+      refs.stop.title = refs.stop.textContent;
       refs.historyBar.hidden = !state.sessionId || !state.hasMore || typeof adapter.loadOlder !== 'function';
       refs.loadOlder.disabled = !ready || state.loadingOlder;
       refs.loadOlder.textContent = state.loadingOlder ? t('正在加载…') : t('加载更早内容');
@@ -1353,12 +1355,13 @@
       refs.tabConversation.setAttribute('aria-current', state.tab === 'conversation' ? 'page' : 'false');
       refs.tabActivity.setAttribute('aria-current', state.tab === 'activity' ? 'page' : 'false');
       refs.railActivity.setAttribute('aria-pressed', String(state.tab === 'activity'));
+      if (refs.quickActivity) refs.quickActivity.setAttribute('aria-pressed', String(state.tab === 'activity'));
       if (refs.mobileActivityReturn) refs.mobileActivityReturn.hidden = state.tab !== 'activity';
       renderRecords();
       renderTitle();
     }
     function renderEmpty() {
-      if (visibleRecords().length) { refs.empty.hidden = true; return; }
+      if (state.records.some(recordIsVisible)) { refs.empty.hidden = true; return; }
       refs.empty.hidden = false;
       refs.empty.textContent = state.loadingSession ? t('正在加载对话内容…') :
         state.sessionId ? state.tab === 'activity' ? t('这段对话暂无可显示的轨迹。') : t('这段对话还没有消息。') :
@@ -1391,6 +1394,7 @@
           var wholeTurn = role === 'assistant';
           var copyButton = el('button', 'record-copy', wholeTurn ? t('复制整轮') : t('复制'));
           copyButton.type = 'button';
+          copyButton.title = copyButton.textContent;
           copyButton.setAttribute('aria-label',
             (wholeTurn ? t('复制整轮') : t('复制')) + ' · ' + role);
           copyButton.addEventListener('click', function () {
@@ -1398,9 +1402,10 @@
             copyText(payload).then(function (done) {
               copyButton.textContent = done ? t('已复制') : t('复制失败');
               copyButton.classList.toggle('is-done', !!done);
+              copyButton.classList.toggle('is-failed', !done);
               setTimeout(function () {
                 copyButton.textContent = wholeTurn ? t('复制整轮') : t('复制');
-                copyButton.classList.remove('is-done');
+                copyButton.classList.remove('is-done', 'is-failed');
               }, 1600);
             });
           });
@@ -1417,7 +1422,6 @@
             role === 'thought' ? t('思考') : label(record.title, t('工具'))));
           fold.append(el('p', 'record-text', recordText));
           item.append(fold);
-          if (busy) item.append(el('span', 'record-status', t('进行中')));
         } else {
           // 助手和用户的话走 markdown 渲染（`**粗体**`、代码块、表格、列表…）。
           // 思考过程和工具调用**保持纯文本** —— 工具参数常常是 JSON，
@@ -2846,7 +2850,6 @@
           close(restoreFocus);
         };
         body.append(el('p', 'panel-line', t('这是本页首次向此对话发送。刷新或切换入口后，无法确认上一页的发送结果。请先核对历史和队列；即使未看到记录，也不代表任务未被接受。')));
-        body.append(el('p', 'panel-line', t('继续后仍作为新消息，可能重复执行。确认不会发送，请返回输入框再次按发送。')));
         body.append(el('strong', '', t('当前已加载的最近内容（可能不完整）')));
         var history = el('div', 'panel-line send-review-summary'); history.id = 'send-review-history-summary';
         var rows = state.records.filter(function (row) { return row && (row.role === 'user' || row.role === 'assistant'); }).slice(-6);
@@ -3616,11 +3619,11 @@
         });
       }, options.opener, { compact: true });
     }
-    function showModels() {
+    function showModels(shortcut) {
       if (typeof adapter.listModels !== 'function' || typeof adapter.selectModel !== 'function') {
         overlay(t('选择模型'), function (body) {
           body.append(el('p', 'panel-line', t('此版本不支持选择模型，请在电脑端操作。')));
-        }, refs.composerPicks.querySelector('[data-kind="model"]'), { compact: true });
+        }, shortcut || refs.composerPicks.querySelector('[data-kind="model"]'), { compact: true });
         return;
       }
       pickList('选择模型',
@@ -3637,7 +3640,7 @@
             }
           });
         }, {
-          opener: refs.composerPicks.querySelector('[data-kind="model"]'),
+          opener: shortcut || refs.composerPicks.querySelector('[data-kind="model"]'),
           selection: true,
           note: function (items) {
             var chosen = state.selection.modelSelection;
@@ -4298,7 +4301,7 @@
      * @param {Element} [host] 就地显示结果的地方；不传就自己开一个面板。
      * @param {Function} [done] 结束回调（恢复按钮可点）。
      */
-    function showPermissions(host, done) {
+    function showPermissions(host, done, shortcut) {
       var finish = function () { if (typeof done === 'function') done(); };
       if (!state.sessionId) { setSidebar(true); finish(); return; }
       var sessionId = state.sessionId;
@@ -4317,8 +4320,8 @@
           finish();
           return;
         }
-        body.append(el('p', 'panel-line',
-          t('选择这个对话的授权范围。只有电脑返回当前配置后，才会显示已确认。')));
+        // Report the current permission only after the host confirms it.
+        body.classList.add('permission-picker');
 
         var active = el('p', 'panel-line', t('当前授权范围未确认。'));
         active.setAttribute('role', 'status');
@@ -4386,15 +4389,17 @@
             if (window.confirm(t('确认启用完全权限？') + '\n\n' + t(preset.hint) +
                 '\n\n' + t('仅建议在你信任后续任务时使用。'))) go();
           });
-          row.append(el('span', 'k', t(preset.label)), btn);
+          row.classList.add('permission-row');
+          btn.setAttribute('aria-label', t(preset.label));
+          btn.append(el('small', 'permission-hint', t(preset.hint)));
+          row.append(btn);
           body.append(row);
-          body.append(el('p', 'panel-line', t(preset.hint)));
         });
         body.append(status);
         readCurrent();
       };
       if (host) render(host);
-      else overlay(t('授权范围'), render, refs.composerPicks.querySelector('[data-kind="perm"]'), { compact: true });
+      else overlay(t('授权范围'), render, shortcut || refs.composerPicks.querySelector('[data-kind="perm"]'), { compact: true });
     }
     // The narrow status line under the composer mirrors DSH's connection and
     // balance indicators. Codex and connection switching remain in Settings.
@@ -4559,6 +4564,13 @@
         button.setAttribute('aria-label', t(pair[2]));
         button.addEventListener('click', function () { closeComposerOptions(); pair[3](); });
         holder.append(button);
+        var shortcut = refs.quickPicks && refs.quickPicks[pair[0]];
+        if (shortcut) listen(shortcut, 'click', function () {
+          if (button.disabled) return;
+          closeSettingsMenu(); closeComposerOptions();
+          if (pair[0] === 'model') showModels(shortcut);
+          else showPermissions(null, null, shortcut);
+        });
       });
       composerPicksRelabel = function () {
         holder.setAttribute('aria-label',
@@ -4576,12 +4588,24 @@
             button.title = t('当前连接未提供这个手机接口；详情见设置中的连接与兼容性。');
             button.setAttribute('aria-label', t(pair[2]) + ' · ' + t('当前连接未提供'));
           }
+          var shortcut = refs.quickPicks && refs.quickPicks[pair[0]];
+          if (shortcut) {
+            shortcut.disabled = button.disabled;
+            shortcut.title = button.title;
+            shortcut.setAttribute('aria-label', button.getAttribute('aria-label'));
+            if (pair[0] === 'model') {
+              var current = selected || state.selection.lastUsedModel;
+              var label = current && current.model || t('模型');
+              var span = shortcut.querySelector('span');
+              if (span.textContent !== label) span.textContent = label;
+            }
+          }
         });
         if (refs.composerBalance) refs.composerBalance.title = t('看余额');
         if (refs.composerOptionsLabel) {
           var chosen = state.selection.modelSelection || state.selection.lastUsedModel;
           refs.composerOptionsLabel.textContent = chosen && chosen.model || t('对话设置');
-          refs.composerOptions.setAttribute('aria-label', t('对话设置') + (chosen && chosen.model ? '：' + chosen.model : ''));
+          refs.composerOptions.setAttribute('aria-label', t('对话设置'));
         }
       };
       composerPicksRelabel();
@@ -4624,7 +4648,7 @@
       // 设置菜单是 HTML 里就有的节点，所以这里加的东西**不能用 removeChild 收走**
       // （那样会把菜单本身也拆了）。改成记账：重新挂载时先把自己上一轮加的删掉。
       Array.prototype.slice.call(menu.querySelectorAll('.menu-extra')).forEach(function (node) { node.remove(); });
-      var bal = el('button', 'menu-extra', t('看余额'));
+      var bal = el('button', 'menu-extra extra-balance', t('看余额'));
       bal.type = 'button';
       bal.addEventListener('click', showBalance);
       var addr = el('button', 'menu-extra', t('连接地址（内网/外网）'));
@@ -5128,8 +5152,19 @@
         viewportFrame = null;
         var vv = window.visualViewport;
         if (!mobile || !vv || vv.scale !== 1 || !Number.isFinite(vv.height) || vv.height < 120) return;
-        app.style.setProperty('--pb-viewport-height', Math.round(vv.height) + 'px');
+        app.classList.toggle('short-viewport', vv.height < 495);
+        var height = Math.round(vv.height) + 'px';
+        var resized = app.style.getPropertyValue('--pb-viewport-height') !== height;
+        app.style.setProperty('--pb-viewport-height', height);
         app.style.setProperty('--pb-viewport-top', Math.max(0, Math.round(vv.offsetTop)) + 'px');
+        // Software keyboards can resize the question panel after the browser
+        // scrolls the field into view. Adjust only this scroller, never the page.
+        var field = document.activeElement;
+        if (resized && field && refs.interactions.contains(field) && field.matches('textarea, input')) {
+          var panel = refs.interactions.getBoundingClientRect(), rect = field.getBoundingClientRect();
+          if (rect.top < panel.top || rect.bottom > panel.bottom)
+            refs.interactions.scrollTop += (rect.top + rect.bottom - panel.top - panel.bottom) / 2;
+        }
       }
       function scheduleViewport() {
         if (viewportFrame === null) viewportFrame = requestAnimationFrame(viewport);
@@ -5150,7 +5185,7 @@
             refs.input.rows = 1;
           } else {
             restore(); refs.input.rows = rows;
-            app.style.removeProperty('--pb-viewport-height'); app.style.removeProperty('--pb-viewport-top');
+            app.classList.remove('short-viewport'); app.style.removeProperty('--pb-viewport-height'); app.style.removeProperty('--pb-viewport-top');
           }
           resizeComposerInput(); syncHistoryScroll();
           refs.records.scrollTop = pinned ? refs.records.scrollHeight : top;
@@ -5183,7 +5218,7 @@
         closeComposerOptions(); refs.input.rows = rows;
         refs.input.style.height = ''; delete refs.input.dataset.autoHeight;
         app.classList.remove('compact-mobile'); document.body.classList.remove('dsh-compact-mobile');
-        app.style.removeProperty('--pb-viewport-height'); app.style.removeProperty('--pb-viewport-top');
+        app.classList.remove('short-viewport'); app.style.removeProperty('--pb-viewport-height'); app.style.removeProperty('--pb-viewport-top');
       });
       apply();
     })();
@@ -5306,6 +5341,9 @@
       renderFiles();
     });
     listen(refs.tabConversation, 'click', function () { setTab('conversation'); });
+    if (refs.quickActivity) listen(refs.quickActivity, 'click', function () {
+      setTab(state.tab === 'activity' ? 'conversation' : 'activity');
+    });
     listen(refs.tabActivity, 'click', function () { setTab('activity'); });
     listen(refs.mobileActivityReturn, 'click', function () { setTab('conversation'); });
     listen(refs.loadOlder, 'click', loadOlder);

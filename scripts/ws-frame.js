@@ -129,7 +129,44 @@ function isData(opcode) {
   return opcode === OP_TEXT || opcode === OP_BIN || opcode === OP_CONT;
 }
 
+// The socket delivers arbitrary TCP chunks. Geometric growth limits repeated
+// copying when one frame spans many reads. Keep the strict parser authoritative
+// for size, control frames, masking and count. Never reuse emitted frame bytes.
+function readBatch(owner, tail, data, options) {
+  let buf = data;
+  if (tail.length) {
+    const size = tail.length + data.length;
+    const cap = options.maxPayloadBytes + 14;
+    if (size > cap) {
+      // Several valid frames may share the last chunk on relay connections.
+      buf = Buffer.concat([tail, data], size);
+    } else {
+      let storage = owner.frameStorage;
+      if (!storage || storage.length < size) {
+        storage = Buffer.allocUnsafe(Math.min(cap, Math.max(512, size, tail.length * 2)));
+        tail.copy(storage);
+        owner.frameStorage = storage;
+      }
+      data.copy(storage, tail.length);
+      buf = storage.subarray(0, size);
+    }
+  }
+  try {
+    const batch = parseFrames(buf, options);
+    if (batch.frames.length) {
+      owner.frameStorage = null;
+      // A few header bytes must not retain a multi-megabyte backing buffer.
+      if (batch.rest.length && batch.rest.length * 4 < buf.buffer.byteLength)
+        batch.rest = Buffer.from(batch.rest);
+    }
+    return batch;
+  } catch (error) {
+    owner.frameStorage = null;
+    throw error;
+  }
+}
+
 module.exports = {
-  parseFrames, buildFrame, isData,
+  readBatch, parseFrames, buildFrame, isData,
   OP_CONT, OP_TEXT, OP_BIN, OP_CLOSE, OP_PING, OP_PONG
 };

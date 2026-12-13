@@ -187,11 +187,10 @@ const dsh = {
       canStart: Boolean(detected.launch) };
   },
 
-  async status(lang) {
+  async status(lang, config = cfg.loadConfig(), installation = dsh.detectAsync(config)) {
     const runtimeApi = require('./dsh-runtime.js');
-    const config = cfg.loadConfig();
     const [runtime, d] = await Promise.all([
-      runtimeApi.resolveRuntime(config), dsh.detectAsync(config)
+      runtimeApi.resolveRuntime(config), installation
     ]);
     const running = Boolean(runtime.running && runtime.port);
     const ipcOnly = !running && d.profile === 'desktop-ipc';
@@ -320,7 +319,12 @@ function localize(list, lang) {
 async function list(opts = {}) {
   const out = [];
   for (const t of ALL) {
-    const d = await t.detectAsync();
+    // Disk discovery and the live process inventory are independent. Share
+    // one config snapshot and one installation lookup, even on a cold phone load.
+    const config = cfg.loadConfig();
+    const installation = t.detectAsync(config);
+    const [d, status] = await Promise.all([installation, opts.withStatus === false ? null :
+      t.status(opts.lang, config, installation).catch(err => ({ running: false, note: err.message }))]);
     const base = {
       id: t.id, name: t.name, short: t.short,
       // blurb 按语言取（对象上只存 key）；取不到就退回 key 本身，
@@ -337,10 +341,7 @@ async function list(opts = {}) {
     if (opts.withStatus === false) {
       out.push(base);
     } else {
-      let st = null;
-      // 语言要带下去 —— note 也是服务端拼的
-      try { st = await t.status(opts.lang); } catch (err) { st = { running: false, note: err.message }; }
-      out.push(Object.assign(base, st));
+      out.push(Object.assign(base, status));
     }
   }
   return out;

@@ -96,6 +96,8 @@ const runtime = {
   Event: class Event { constructor(type) { this.type = type; } },
   setTimeout, clearTimeout,
   document: fakeDocument,
+  addEventListener: fakeDocument.addEventListener,
+  removeEventListener: fakeDocument.removeEventListener,
   location: { protocol: 'https:', host: 'fixture.test' },
   crypto: { randomUUID: () => crypto.randomUUID(), getRandomValues: bytes => bytes.fill(1) },
   __dshE2eeSecret: 'fixture-secret',
@@ -431,6 +433,24 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'pwa', 'dsh-lite-a
   assert.equal(instances.length, beforeDelayedClose + 1,
     '迟到的旧 onclose 不能再安排第二条重连');
 
+  const network = type => (docListeners[type] || []).slice().forEach(fn => fn({ type }));
+  const beforeNetwork = instances.length;
+  network('offline');
+  setVisibility('hidden');
+  network('online');
+  assert.equal(instances.length, beforeNetwork, 'hidden tabs do not start a network recovery');
+  setVisibility('visible');
+  network('online');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(instances.length, beforeNetwork + 1, 'resume does not wait for the failure backoff');
+  instance.drop();
+  network('online');
+  network('online');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(instances.length, beforeNetwork + 2, 'online replaces a pending retry once');
+  await new Promise(resolve => setTimeout(resolve, 650));
+  assert.equal(instances.length, beforeNetwork + 2, 'old timer cannot create a second socket');
   api.disconnect();
+  assert.equal(docListeners.online.length + docListeners.offline.length, 0);
   console.log('DSH lite adapter: compact stream, history, reconnect, files and interactions passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

@@ -99,7 +99,7 @@ async function test(title, body) {
   await test('Phone status and target lists never fall back to the synchronous installation finder', async () => {
     const f = fixture({ runtime: cliRuntime, installed: cliLaunch });
     await f.api.dsh.status('en');await f.api.list();await f.api.list({ withStatus: false });
-    assert.equal(f.calls.syncDetect, 0);assert.equal(f.calls.asyncDetect, 4);
+    assert.equal(f.calls.syncDetect, 0);assert.equal(f.calls.asyncDetect, 3);assert.equal(f.calls.runtimeConfigs.length, 2);
     assert.equal(f.calls.spawn.length + f.calls.exec.length + f.calls.kill.length, 0);
     const before = f.calls.syncDetect;f.api.dsh.detect();assert.equal(f.calls.syncDetect, before + 1);
   });
@@ -117,6 +117,8 @@ async function test(title, body) {
     let settled = false;const pending = f.api.list().then(result => { settled = true;return result; });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(settled, false);assert.equal(f.calls.syncDetect, 0);assert.equal(f.calls.asyncDetect, 1);
+    assert.equal(f.calls.runtimeConfigs.length, 1, 'live discovery starts before the installation worker finishes');
+    assert.deepEqual(f.calls.runtimeConfigs, f.calls.detectConfigs);
     release();const results = await pending;
     assert.equal(results.length, 1);assert.equal(results[0].id, 'dsh');assert.equal(results[0].port, cliRuntime.port);
     assert.equal(results[0].exe, cliLaunch.launch.exe);assert.equal(results[0].runtime.pid, cliRuntime.pid);

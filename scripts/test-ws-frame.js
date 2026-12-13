@@ -84,6 +84,33 @@ for (let i = 0; i < 200; i++) {
 }
 ok('随机字节不会导致异常崩溃', !crashed);
 
+// A split TCP stream must behave like one read. No continuation frames,
+// body limit or frame-count changes are permitted by the allocation fast path.
+{
+  const assert = require('node:assert/strict');
+  const stream = Buffer.concat(Array.from({length: 32}, (_, i) =>
+    wsf.buildFrame(2, Buffer.alloc(i * 127, i), !!(i % 2))));
+  const options = {strict: true, maxFrames: 40, maxPayloadBytes: 4096};
+  for (const width of [1, 2, 7, 512, 4000, 8200]) {
+    const reader = {}, result = [];
+    let rest = Buffer.alloc(0);
+    for (let offset = 0; offset < stream.length; offset += width) {
+      const batch = wsf.readBatch(reader, rest, stream.subarray(offset, offset + width), options);
+      rest = batch.rest;
+      result.push(...batch.frames);
+      assert.ok(!reader.frameStorage || reader.frameStorage.length <= options.maxPayloadBytes + 14);
+    }
+    assert.deepEqual(result, wsf.parseFrames(stream, options).frames);
+    assert.equal(rest.length, 0);
+    assert.equal(reader.frameStorage, null);
+  }
+  assert.throws(() => wsf.readBatch({}, Buffer.from([0x82]), Buffer.from([126, 32, 0]), options),
+    {code: 'ws-frame-too-large'});
+  assert.throws(() => wsf.readBatch({}, Buffer.from([2]), Buffer.from([1, 1]), options),
+    {code: 'ws-fragmentation-unsupported'});
+  ok('Bounded incremental TCP reads preserve complete frames and strict limits', true);
+}
+
 let oversizedError;
 try { wsf.parseFrames(Buffer.from([0x82,0x7f,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff])); }
 catch (err) { oversizedError = err; }

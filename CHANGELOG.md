@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-preview.23 - Phone controls and connection recovery
+
+- The phone reconnects when the network returns and checks stalled connections. Your draft stays in the composer. Reconnecting never resends a command.
+- A long queue or active goal can no longer push the send controls off a small screen. Dismiss the keyboard to see the queue and goal again.
+- Use the model and activity shortcuts in chat. On very narrow screens, open conversation settings for permissions.
+- Local DSH discovery overlaps independent checks. Large messages arriving in small pieces use fewer memory copies.
+- The first send to an existing conversation still requires review. The duplicate warning appears once.
+
 ## 1.0.0-preview.22 - Faster conversation lists and easier pairing
 
 - Register an explicitly paired local browser so it can send the first message with a verified device receipt.

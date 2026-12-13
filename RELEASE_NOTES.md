@@ -1,6 +1,6 @@
-# Pocket Bridge 1.0.0-preview.22
+# Pocket Bridge 1.0.0-preview.23
 
-This DSH preview makes the phone connection easier to find and reduces the amount of data needed to show your conversation list.
+The phone view keeps Send and Stop within reach when the keyboard opens. You can switch models, check permissions and open activity without leaving the conversation.
 
 ## Getting started
 
@@ -10,12 +10,11 @@ This DSH preview makes the phone connection easier to find and reduces the amoun
 
 ## Changes
 
-- The conversation list sends titles, model choices and the status fields the sidebar needs. Open a conversation for its history.
-- Repeated chat connection failures now back off even when the project list reloads successfully. Reconnecting does not resend messages.
-- The optional backup link reminder leaves the composer available. Tap the reminder to check the alternate link.
-- The phone loads the legacy adapter on demand. Verified code updates fetch up to three resources concurrently and retain the trusted version if verification fails.
-- Concurrent requests for the same thumbnail can share a conversion. Existing project file permissions remain in force.
-- Ordinary gateway diagnostics omit pairing codes, private link paths and query values.
+- The phone reconnects when the network returns and checks stalled connections. Your draft stays in the composer. Reconnecting never resends a command.
+- A long queue or active goal can no longer push the send controls off a small screen. Dismiss the keyboard to see the queue and goal again.
+- Use the model and activity shortcuts in chat. On very narrow screens, open conversation settings for permissions.
+- Local DSH discovery overlaps independent checks. Large messages arriving in small pieces use fewer memory copies.
+- The first send to an existing conversation still requires review. The duplicate warning appears once.
 
 ## Scope and limitations
 

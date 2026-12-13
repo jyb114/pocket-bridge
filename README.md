@@ -10,9 +10,9 @@ Pocket Bridge is independent and unofficial. It is not affiliated with or endors
 
 Other community phone clients and plugins exist, including [DSH Mobile Remote](https://github.com/april-jk/dsh-mobile-plugin), [dsh-mobile](https://github.com/saya-ch/dsh-mobile), and [dsh-Remote](https://github.com/Blank-not-black/dsh-Remote). Pocket Bridge focuses on a small browser interface, a Windows installer, bounded thumbnail-first image viewing, protected content transport and exact-version compatibility reporting. Its optional plugin reuses an identified gateway and exposes actionable local diagnostics. Consult each project's own platform, protocol and security requirements before choosing it.
 
-## Preview 22
+## Preview 23
 
-Copy your private connection link from DSH Settings and open it on your phone. Keep the computer awake and DSH running. This release sends a smaller conversation list and lets you keep typing while a backup address reminder is visible.
+Copy your private connection link from DSH Settings and open it on your phone. Keep the computer awake and DSH running. The phone view keeps Send and Stop within reach when the keyboard opens. You can switch models, check permissions and open activity without leaving the conversation.
 
 The public package supports Quick Tunnels and existing local connection options. The hosted fixed address is a separate, free, limited test for enrolled computers. Installing this package does not enroll a computer or provide access to the test operator’s server.
 
@@ -48,11 +48,11 @@ Workspace image paths use the conversation's real DSH workspace boundary. An out
 5. Copy the complete HTTPS phone connection link. Keep its access key and `#k=` fragment private.
 6. Open the link on the phone. Select a project and conversation, or add a computer folder and create one. The host computer must remain awake and connected.
 
-### Preview 22 downloads
+### Preview 23 downloads
 
-- [Windows x64 installer](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.22/PocketBridge-1.0.0-preview.22-win-x64-Setup.exe) (unsigned)
-- [DSH plugin archive](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.22/pocket-bridge-1.0.0-preview.22.tgz) and [installation instructions](docs/DSH-PLUGIN.md)
-- [SHA-256 checksums](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.22/SHA256SUMS.txt) and [release notes](RELEASE_NOTES.md)
+- [Windows x64 installer](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.23/PocketBridge-1.0.0-preview.23-win-x64-Setup.exe) (unsigned)
+- [DSH plugin archive](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.23/pocket-bridge-1.0.0-preview.23.tgz) and [installation instructions](docs/DSH-PLUGIN.md)
+- [SHA-256 checksums](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.23/SHA256SUMS.txt) and [release notes](RELEASE_NOTES.md)
 
 The [community listing](https://awesome-dsh-plugin.com/p/jyb114/pocket-bridge/) has its own review cycle. Check the version in the install link. The GitHub archive works independently of the npm-backed Discover index. Installing from GitHub does not require an npm publisher account.
 

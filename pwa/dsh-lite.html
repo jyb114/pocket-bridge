@@ -43,6 +43,7 @@
       <button id="rail-new-session" class="rail-button" type="button" aria-label="新建对话" title="新建对话" data-i18n-aria="新建对话" data-i18n-title="新建对话" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 1-8-8"/><path d="M5.5 18.5 4 21l4-1.2M17 3v8M13 7h8"/></svg>
       </button>
+      <button id="quick-activity" class="rail-button phone-quick" type="button" aria-pressed="false" aria-label="查看轨迹" data-i18n-aria="查看轨迹" aria-controls="transcript"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></button>
       <div class="rail-spacer"></div>
       <button id="rail-settings" class="rail-button" type="button" aria-label="设置" title="设置" data-i18n-aria="设置" data-i18n-title="设置" aria-controls="settings-menu" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.7 2.1-2 .8-2-.9-2 3.5 1.6 1.4-.3 2.2-1.6 1.4 2 3.5 2-.9 2 .8L9 21h4l.7-2.1 2-.8 2 .9 2-3.5-1.6-1.4.3-2.2 1.6-1.4-2-3.5-2 .9-2-.8L13 3z"/><circle cx="11" cy="12" r="2.5"/></svg>
@@ -105,8 +106,10 @@
             <div id="composer-bottom" class="composer-bottom">
               <input id="upload-input" class="sr-only" type="file" multiple>
               <button id="upload-button" class="upload-button" type="button" aria-label="上传文件" title="上传文件" data-i18n-aria="上传文件" data-i18n-title="上传文件" disabled>＋</button>
+              <button id="quick-perm" class="phone-quick" type="button" aria-label="选择授权范围" data-i18n-aria="选择授权范围" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20 6v5q0 6-8 10.5Q4 17 4 11V6Z"/><path d="M12 8v6m0 2h.01"/></svg></button>
               <button id="composer-options-toggle" class="composer-options-toggle" type="button" aria-label="对话设置" data-i18n-aria="对话设置" aria-controls="composer-picks" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span id="composer-options-label" data-i18n="对话设置">对话设置</span></button>
               <div id="composer-picks" class="composer-picks" aria-label="模型、工具配置和目标" data-i18n-aria="模型、工具配置和目标"></div>
+              <button id="quick-model" class="phone-quick" type="button" aria-label="选择模型" data-i18n-aria="选择模型" aria-haspopup="dialog" disabled><span>模型</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
               <button id="send-button" class="send-button" type="submit" aria-label="发送" data-i18n-aria="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 11 7-7 7 7M12 4v16"/></svg></button>
             </div>
           </div>

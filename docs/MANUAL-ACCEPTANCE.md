@@ -1,5 +1,13 @@
 # Manual acceptance
 
+## Preview 23
+
+Two isolated mobile browser profiles opened a signed-in desktop DSH test project through a local forwarding proxy. Each profile resumed a background tab four times, recovered from one dropped socket and reconnected after going offline. Both retained the draft and restored the test messages and attachment on all six attempts.
+
+With simulated activity, a long goal and queued messages, confirm that Send and Stop can both be tapped at 390 by 345 pixels. Test the first-send review, then confirm that one intentional submission produces one request. Close the keyboard to return to the queue. Check the activity empty state with older history available.
+
+These checks use desktop WebKit and Chromium with touch emulation. They do not establish physical device compatibility, public relay latency or support for every DSH version.
+
 ## Preview 22
 
 The public DSH-only archive was installed in an isolated DSH Web 0.2.1-rc.2 profile on Windows. The Pocket Bridge panel appeared in DSH Settings. A separate run used the packaged gateway with an existing desktop DSH and dedicated test conversations. Mobile browser checks covered explicit pairing, project creation, new chats, text and attachment prompts, workspace download, reconnect, and transcript recovery. WebKit and Chromium both reopened the same two conversations with two user messages, two corresponding assistant replies and the sample attachment in each. The sample download matched the original bytes.

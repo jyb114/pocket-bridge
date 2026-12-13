@@ -7,6 +7,7 @@
   var serial = 0;
   var generation = 0;
   var socketAttempt = 0;
+  var socketOpenTimer = null;
   var listener = function () {};
   var workspaces = [];
   var sessionSummaries = new Map();
@@ -39,6 +40,8 @@
   var MAX_PENDING_PROMPTS = 64;
   var hiddenAt = 0;
   var resumeHandler = null;
+  var networkHandler = null;
+  var networkDown = false;
   // 这次断开是不是**我们自己为了进后台而主动关的**。
   // 用来区分「人不在看，别白耗电重连」和「连接真的掉了，要重连」。
   var backgrounded = false;
@@ -398,6 +401,10 @@
     clearTimeout(waiting.timer);
     if (ok) waiting.resolve(); else waiting.reject(problem || error('加载项目失败，请重连。'));
   }
+  function clearOpenTimer() {
+    if (socketOpenTimer !== null) clearTimeout(socketOpenTimer);
+    socketOpenTimer = null;
+  }
   function armInitialTimeout() {
     if (!initial || initial.timer || backgrounded) return;
     var waiting = initial;
@@ -405,6 +412,7 @@
       if (initial !== waiting) return;
       settleInitial(false, error('加载项目超时。请检查电脑和隧道，再点重连。'));
       live = false;
+      clearOpenTimer();
       socketAttempt++;
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       try { if (socket) socket.close(); } catch (_) {}
@@ -564,6 +572,7 @@
   }
   function handleWorkspace(value) {
     if (value.type === 'baseline' && value.value && Array.isArray(value.value.items)) {
+      clearOpenTimer();
       workspaces = value.value.items;
       workspaceReady = true;
       publishWorkspaces();
@@ -728,6 +737,7 @@
    * 顺带的好处：页面在后台时不再维持一条连接，手机省电省流量。
    */
   function goBackground() {
+    clearOpenTimer();
     hiddenAt = Date.now();
     backgrounded = true;
     socketAttempt++;
@@ -749,6 +759,7 @@
    */
   function goForeground(epoch) {
     if (!live || epoch !== generation) return;
+    clearOpenTimer();
     hiddenAt = 0;
     backgrounded = false;
     socketAttempt++;
@@ -769,7 +780,11 @@
     // 后台停留时间不应计入重连失败的 60 秒期限。
     reconnectSince = 0;
     reconnectCount = 0;
-    scheduleReconnect(epoch);
+    // A real resume is an explicit signal that the link may work again.
+    // Reopen only the read streams. Never retry prompts or queue mutations.
+    reconnecting = true;
+    emit({ type: 'status', state: 'connecting', userMessage: '连接中断，正在自动恢复…' });
+    openSocket(epoch, true);
   }
   async function openSocket(epoch, reprove) {
     if (!live || epoch !== generation || backgrounded) return;
@@ -789,8 +804,36 @@
     resetProjectionConnection();
     try { ws = new WebSocket(url); } catch (_) { scheduleReconnect(epoch); return; }
     socket = ws;
+    clearOpenTimer();
+    socketOpenTimer = global.setTimeout(function () {
+      if (!current() || socket !== ws || ws.readyState !== 0) return;
+      socketOpenTimer = null;
+      socket = null;
+      try { ws.close(); } catch (_) {}
+      scheduleReconnect(epoch);
+    }, reconnectCount === 0 ? 8000 : (reconnectCount === 1 ? 16000 : 28000));
+    var receivedFrame = false;
     ws.onopen = function () {
-      if (!live || epoch !== generation || socket !== ws) return;
+      if (!current() || socket !== ws) return;
+      clearOpenTimer();
+      // Some mobile proxies accept the WebSocket and then silently lose
+      // the first subscription. A read-only reconnect can recover this.
+      var fastCheck = reconnecting && reconnectCount <= 1;
+      function checkCatalogue() {
+        if (!current() || socket !== ws || workspaceReady) return;
+        // Do not mistake a large, still-arriving workspace for a dead link.
+        if (fastCheck && receivedFrame) {
+          fastCheck = false;
+          socketOpenTimer = global.setTimeout(checkCatalogue, 9000);
+          return;
+        }
+        socketOpenTimer = null;
+        socket = null;
+        resetProjectionConnection();
+        try { ws.close(); } catch (_) {}
+        scheduleReconnect(epoch);
+      }
+      socketOpenTimer = global.setTimeout(checkCatalogue, fastCheck ? 3000 : (reconnectCount <= 2 ? 12000 : 25000));
       try {
         openStream('lite-events', '$events');
         openStream('lite-workspaces', 'workspace/follow');
@@ -801,11 +844,14 @@
       } catch (_) { try { ws.close(); } catch (_) {} }
     };
     ws.onmessage = function (event) {
-      if (live && epoch === generation && socket === ws && typeof event.data === 'string') handleFrame(event.data);
+      if (!current() || socket !== ws || typeof event.data !== 'string') return;
+      receivedFrame = true;
+      handleFrame(event.data);
     };
     ws.onerror = function () { /* Browser WS errors are followed by onclose. */ };
     ws.onclose = function () {
       if (!live || epoch !== generation || socket !== ws) return;
+      clearOpenTimer();
       resetProjectionConnection();
       socket = null;
       workspaceReady = false;
@@ -836,10 +882,33 @@
     backgrounded = !!(global.document && global.document.visibilityState === 'hidden');
     if (global.document && typeof global.document.addEventListener === 'function') {
       resumeHandler = function () {
-        if (global.document.visibilityState === 'hidden') { goBackground(); return; }
-        goForeground(epoch);
+        if (!live || epoch !== generation) return;
+        if (global.document.visibilityState === 'hidden') { if (!backgrounded) goBackground(); return; }
+        // Safari may suppress the online event while a tab is suspended.
+        if (networkDown && global.navigator && global.navigator.onLine === true) networkDown = false;
+        if (backgrounded && !networkDown) goForeground(epoch);
       };
       global.document.addEventListener('visibilitychange', resumeHandler);
+    }
+    if (typeof global.addEventListener === 'function' && typeof global.removeEventListener === 'function') {
+      networkHandler = function (event) {
+        if (!live || generation !== epoch) return;
+        if (event.type === 'offline') {
+          if (networkDown) return;
+          networkDown = true;
+          if (!backgrounded) goBackground();
+          workspaceReady = false;
+          emit({ type: 'status', state: 'connecting', userMessage: '连接中断，正在自动恢复…' });
+          return;
+        }
+        if (!networkDown && !reconnectTimer) return;
+        networkDown = false;
+        if (global.document && global.document.visibilityState === 'hidden') return;
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        goForeground(epoch);
+      };
+      global.addEventListener('offline', networkHandler);
+      global.addEventListener('online', networkHandler);
     }
     await new Promise(function (resolve, reject) {
       initial = { resolve: resolve, reject: reject, timer: null };
@@ -849,12 +918,19 @@
     if (epoch !== generation) return;
   }
   function disconnect() {
+    clearOpenTimer();
     generation++;
     socketAttempt++;
     resetProjectionConnection();
     live = false;
+    reconnecting = false;
     if (resumeHandler && global.document && typeof global.document.removeEventListener === 'function')
       global.document.removeEventListener('visibilitychange', resumeHandler);
+    if (networkHandler) {
+      global.removeEventListener('offline', networkHandler);
+      global.removeEventListener('online', networkHandler);
+    }
+    networkHandler = null; networkDown = false;
     resumeHandler = null; hiddenAt = 0; reconnectSince = 0; reconnectCount = 0;
     backgrounded = false;
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }

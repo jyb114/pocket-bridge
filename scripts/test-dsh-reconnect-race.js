@@ -121,7 +121,7 @@ function finish(pending, outcome) {
     try {
       await f.ready();
       const pending = f.holdProof(); f.sockets[0].close(); f.retry();
-      for (let i = 0; i < 3; i++) { f.visible(false); f.visible(true); f.retry(); }
+      for (let i = 0; i < 3; i++) { f.visible(false); f.visible(true); assert.equal(f.timers.size, 0, 'resume starts proof immediately'); }
       pending.resolve(true); await flush();
       assert.equal(f.sockets.length, 2, 'superseded proof waiters never construct sockets');
       assert.equal(f.timers.size, 0); f.restored();
@@ -135,8 +135,7 @@ function finish(pending, outcome) {
         try {
           await f.ready();
           const old = f.holdProof(); f.sockets[0].close(); f.retry();
-          f.visible(false); f.visible(true);
-          const current = f.holdProof(); f.retry();
+          f.visible(false); const current = f.holdProof(); f.visible(true);
           if (staleFirst) {
             finish(old, outcome); await flush();
             assert.equal(f.sockets.length, 1, 'old proof cannot create a socket');
@@ -163,7 +162,7 @@ function finish(pending, outcome) {
         assert.equal(f.sockets.length, 1); assert.equal(f.open().length, 0);
         assert.equal(f.timers.size, 0, 'no background retry');
         assert.equal(JSON.stringify(f.events), before);
-        f.proofOkay(); f.visible(true); f.retry(); await flush(); f.restored();
+        f.proofOkay(); f.visible(true); await flush(); f.restored();
       } finally { f.clean(); }
     });
   }
@@ -199,7 +198,7 @@ function finish(pending, outcome) {
       f.visible(false); pending.resolve(true); await flush();
       assert.equal(f.sockets.length, 0);
       assert.equal(f.timers.size, 0, 'even a long hidden stay cannot expire the initial load');
-      f.visible(true); f.retry(); await connecting; await flush();
+      f.visible(true); await connecting; await flush();
       assert.equal(f.open().length, 1); assert.equal(f.timers.size, 0);
     } finally { f.clean(); }
   });
@@ -213,7 +212,7 @@ function finish(pending, outcome) {
       assert.equal(f.timers.size, 0, 'no initial deadline runs while hidden beyond 45 seconds');
       f.holdBaseline(false); f.visible(true);
       assert.equal([...f.timers.values()].filter(timer => timer.ms === 45000).length, 1);
-      f.retry(); await connecting; await flush();
+      await connecting; await flush();
       assert.equal(f.open().length, 1); assert.equal(f.timers.size, 0);
     } finally { f.clean(); }
   });

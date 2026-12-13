@@ -586,3 +586,78 @@ a.record-file { display: inline-flex; align-items: center; text-decoration: none
 .dsh-image-save,.dsh-image-retry { display:inline-flex; align-items:center; min-height:44px; margin:4px 6px 0 0; font-size:13px; border:1px solid var(--line); border-radius:10px; padding:6px 12px; color:inherit; background:transparent; }
 .dsh-image-viewer { display:flex; flex-direction:column; gap:12px; min-width:0; }
 .dsh-image-original { display:block; width:100%; height:auto; max-height:65vh; object-fit:contain; touch-action:pan-x pan-y pinch-zoom; }
+
+.permission-picker .permission-row { display:block; padding:0; margin:4px 0; border:0 }
+.permission-picker .permission-row button { width:100%; text-align:left; display:block; min-height:48px;
+  padding:9px 12px; border:1px solid transparent; border-radius:12px; color:var(--ink); background:transparent; font-size:.91rem }
+.permission-picker .permission-row button[aria-pressed=true] { border-color:var(--accent); background:var(--surface) }
+.permission-picker .permission-row button[aria-pressed=true]::before { content:'✓ '; color:var(--accent) }
+.permission-picker .permission-row button.danger { color:var(--danger) }
+.permission-hint { display:block; margin-top:2px; color:var(--muted); font-weight:400; line-height:1.5; font-size:.77rem; white-space:normal }
+.permission-picker .panel-line:empty { margin:0 }
+@media (min-width:701px) {
+  .chat-title { min-height:56px; padding:6px 20px; border-bottom:0 }
+  .chat-tabs { min-height:44px; padding:0 20px; gap:20px }
+  .composer-picks .composer-pick[data-kind=model] { order:1; margin-left:auto; max-width:min(33%,230px) }
+  .composer-pick[data-kind=model]::after { content:' ⌄'; color:var(--muted) }
+  .composer { border-top:0 }
+  .record[data-role=user] { border:0; border-radius:20px; width:fit-content }
+  .record-copy { background:transparent; border:0; color:var(--muted) }
+  .record-copy:hover { color:var(--accent) }
+}
+/* Mobile shortcuts use the same capability checks and dialogs as desktop. */
+.phone-quick { display:none }
+@media (max-width:700px) {
+  .compact-mobile .phone-quick, .compact-mobile #composer-options-toggle {
+    display:inline-flex; align-items:center; justify-content:center; flex:0 0 44px;
+    min-width:44px; height:44px; border:0; padding:0; border-radius:12px;
+    background:transparent; color:var(--ink); font:inherit;
+  }
+  .compact-mobile .phone-quick svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round }
+  .compact-mobile .phone-quick[aria-pressed=true], .compact-mobile #composer-options-toggle[aria-expanded=true],
+  .compact-mobile .phone-quick:active { color:var(--accent); background:var(--surface) }
+  .compact-mobile #composer-options-label { display:none }
+  .compact-mobile #quick-model { flex:1 1 auto; min-width:44px; justify-content:flex-end; gap:3px; padding-right:5px; font-size:.82rem; color:var(--muted) }
+  .compact-mobile #quick-model span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .compact-mobile #quick-model svg { width:14px; height:14px; flex:none }
+  .compact-mobile .composer-bottom { gap:1px }
+  .compact-mobile .composer-bottom > .voice-button { order:0; width:44px; min-width:44px; background:transparent; color:var(--ink) }
+  .compact-mobile .composer-bottom > .voice-button.is-listening { width:44px; min-width:44px; color:var(--danger) }
+  .compact-mobile .composer-bottom > .voice-button:not(.is-listening) { font-size:0 }
+  .compact-mobile .composer-bottom > .voice-button:not(.is-listening)::after {
+    content:''; display:block; width:20px; height:20px; margin:auto; background:currentColor;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.7' fill='none' stroke-linecap='round'%3E%3Crect x='9' y='2' width='6' height='12' rx='3'/%3E%3Cpath d='M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
+  .compact-mobile .composer-row { border-radius:20px; box-shadow:0 3px 15px #18274609 }
+  .compact-mobile .record { margin-bottom:14px; padding-top:4px; padding-bottom:4px; line-height:1.58 }
+  .compact-mobile .record[data-role=user] { border:0; border-radius:19px; padding:9px 14px 12px }
+  .compact-mobile .record-meta { min-height:29px; margin:0 0 4px; }
+  .compact-mobile .record-copy { margin:-6px -7px -6px 0; padding:0 7px; min-width:44px; min-height:44px; justify-content:center; border:0; background:transparent; color:var(--muted) }
+  .compact-mobile .record-copy:not(.is-done):not(.is-failed) { font-size:0 }
+  .compact-mobile .record-copy:not(.is-done):not(.is-failed)::before { content:''; width:11px; height:13px; border:1.5px solid; border-radius:3px; box-shadow:-4px -4px 0 -2px var(--paper),-4px -4px 0 -1px currentColor; }
+  .compact-mobile .record[data-role=user] .record-copy::before { --paper:var(--surface) }
+  .compact-mobile .record-copy.is-failed { color:var(--danger) }
+}
+@media (max-width:369px) {
+  .compact-mobile #quick-perm { display:none }
+  .compact-mobile .composer-bottom > .stop-button { min-width:44px; padding-inline:3px }
+}
+
+/* Keep controls reachable with a long queue and the software keyboard open. */
+.queue-panel { max-height: 22%; overflow-y: auto; overscroll-behavior: contain }
+.goal-bar { max-height: 26%; overflow-y: auto }
+.attachment-list { max-height: 86px; overflow-y: auto }
+.compact-mobile .transcript { overflow: hidden }
+.compact-mobile .settings-menu #rail-activity,
+.compact-mobile .settings-menu .extra-balance { display: none }
+.compact-mobile .composer-bottom > .stop-button { font-size: 0; position: relative }
+.compact-mobile .composer-bottom > .stop-button::before { content: ""; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; background: currentColor; border-radius: 3px }
+.compact-mobile.short-viewport .composer textarea { max-height: 59px }
+.compact-mobile.short-viewport .attachment-list { max-height: 48px }
+.compact-mobile.short-viewport .queue-panel,
+.compact-mobile.short-viewport .goal-bar,
+.compact-mobile.short-viewport .interaction-note { max-height: 18%; margin-block: 1px; padding-block: 2px; overflow-y: auto }
+.compact-mobile.short-viewport .interactions { min-height: 0; max-height: 35% }
+.compact-mobile.short-viewport .chat:has(#message-input:focus) :is(.queue-panel,.goal-bar) { display: none }
+.compact-mobile .transcript[data-has-history="true"] .empty-state { padding-top: 64px; overflow-y: auto }
+.compact-mobile.short-viewport .interactions.has-questions { max-height: 54% }

@@ -283,7 +283,7 @@ async function run() {
     await page.eval(`(async()=>{let x=document.getElementById('message-input');x.value='测试指令';x.dispatchEvent(new Event('input'));document.getElementById('composer').requestSubmit();await new Promise(r=>setTimeout(r,30));})()`);
     let calls = await page.eval(`window.__fake.calls`);
     assert.equal(calls.some(x => x[0] === 'sendMessage'), false, 'fresh existing-session Send must first show review');
-    assert.match(await page.eval(`document.querySelector('.screen-overlay').textContent`), /仍作为新消息，可能重复执行/);
+    assert.equal(await page.eval(`document.querySelector('.screen-overlay').textContent.split('仍作为新消息，可能重复执行').length`), 2, 'review shows a single duplicate-send warning');
     assert.equal(await page.eval(`document.getElementById('app').inert`), true, 'review uses the normal accessible modal');
     async function reviewPointer(selector) {
       await pointerControl(page, selector);
@@ -485,6 +485,19 @@ async function run() {
       assert.ok(state.sendRight <= width+1);
       assert.deepEqual(state.duplicateIds, []);
       const closedComposerHeight=state.composer;
+      for (const kind of width >= 370 ? ['model', 'perm'] : ['model']) {
+        const id = 'quick-' + kind;
+        await pointerControl(compact, '#' + id);
+        await settleLayout(compact);
+        assert.equal(await compact.eval("!!document.querySelector('.control-card')"), true, id + ' opens directly');
+        await escapePanel(compact);
+        assert.equal(await compact.eval('document.activeElement.id'), id, id + ' restores keyboard focus');
+      }
+      await pointerControl(compact, '#quick-activity');
+      assert.equal(await compact.eval("document.getElementById('quick-activity').getAttribute('aria-pressed')"), 'true');
+      await pointerControl(compact, '#quick-activity');
+      assert.equal(await compact.eval("document.getElementById('tab-conversation').getAttribute('aria-current')"), 'page');
+
       for (const kind of ['model','mode','perm','goal']) {
         await pointerControl(compact, '#composer-options-toggle');
         state = await compact.eval(`(() => {
@@ -602,6 +615,24 @@ async function run() {
       parent:stop.parentNode.id,visible:!stop.hidden&&r.width>=44&&r.height>=44,
       hit:stop.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};})()`);
     assert.deepEqual(state,{parent:'composer-bottom',visible:true,hit:true},'running stop stays directly visible outside the closed phone menu');
+    await compact.eval(`(() => {
+      const input=document.getElementById('message-input');input.focus();input.value='Long draft '.repeat(70);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      for(const id of ['queue-panel','goal-bar']){
+        const panel=document.getElementById(id);panel.hidden=false;
+        const sample=document.createElement('p');sample.className='stress-case';sample.textContent='Long queue '.repeat(65);panel.append(sample);
+      }
+    })()`);
+    for (const height of [345,650]) {
+      await compact.send('Emulation.setDeviceMetricsOverride',{width:390,height,deviceScaleFactor:1,mobile:true});
+      await settleLayout(compact);
+      assert.equal(await compact.eval(`['send-button','stop-session'].every(id=>{
+        const node=document.getElementById(id),r=node.getBoundingClientRect();
+        return r.bottom<=innerHeight && r.height>=44 && node.contains(document.elementFromPoint(r.x+22,r.y+22));
+      })`),true,'keyboard, goal and queue leave both actions reachable at height '+height);
+    }
+    await compact.eval(`(() => {const input=document.getElementById('message-input');input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));
+      document.querySelectorAll('.stress-case').forEach(p=>{p.parentNode.hidden=true;p.remove()});input.blur()})()`);
     // Keep Activity selected while crossing the breakpoint: desktop must hide
     // its phone-only return affordance even though Activity is still current.
     await pointerControl(compact, '#tab-activity');
@@ -2055,7 +2086,7 @@ async function run() {
     await pointer('#voice-button');
     await merged.eval(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedTurn=text}}});
       window.__fake.onEvent({type:'records',sessionId:'s1',records:[{id:'u-merge',role:'user',text:'Question'},
-      {id:'a-merge-one',role:'assistant',text:'First reply part.'},{id:'t-merge',role:'thought',title:'思考过程',text:'Private thought.'},
+      {id:'a-merge-one',role:'assistant',text:'First reply part.'},{id:'t-merge',status:'running',role:'thought',title:'思考过程',text:'Private thought.'},
       {id:'a-merge-two',role:'assistant',text:'Second reply part.'},{id:'u-next',role:'user',text:'Next question'},
       {id:'a-next',role:'assistant',text:'A different turn.'}],hasMore:false})`);
     await pointer('#record-list .record[data-role="assistant"] .record-copy');
@@ -2063,6 +2094,7 @@ async function run() {
     assert.equal(await merged.eval(`document.querySelector('.record[data-role="user"] .record-role').textContent`),'Me','generated self-message labels must follow the chosen interface language');
     assert.equal(await merged.eval(`document.querySelector('.record[data-role="thought"] .record-role').textContent`),'Reasoning','the fixed adapter thought title follows the interface language');
     assert.equal(await merged.eval(`document.querySelector('.record[data-role="thought"] .record-text').textContent`),'Private thought.','localizing a fixed author label must preserve model content');
+    assert.equal(await merged.eval(`document.querySelectorAll('.record[data-role="thought"] > .record-status').length`),1,'an active reasoning record has just one status');
     await merged.send('Browser.setDownloadBehavior',{behavior:'deny'});
     await merged.eval(`window.DshLiteAdapter.screenShot=async()=>({mime:'image/png',image:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0WQAAAAASUVORK5CYII='})`);
     await pointer('#rail-screen'); await new Promise(resolve=>setTimeout(resolve,50));

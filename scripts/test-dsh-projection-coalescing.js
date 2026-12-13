@@ -286,6 +286,29 @@ function fixture() {
     equal(f.reads().length, 17, 'pruned old finalizers cannot erase a newer admitted flight');
     f.succeed(f.reads()[16]); await Promise.all([...held, join]);
   }
+  {
+    const f = fixture(); await f.api.connect(() => {}); await flush();
+    const Normal = f.runtime.WebSocket;
+    // A successful handshake with no initial data cannot hold recovery forever.
+    f.runtime.WebSocket = class extends Normal { send() {} };
+    f.visible('hidden'); f.visible('visible'); await flush();
+    const slow = f.sockets.at(-1);
+    slow.onmessage({data: JSON.stringify({type:'item', streamId:'lite-events', value:{type:'ready',clientId:'partial'}})});
+    f.runTimer(3000); await flush();
+    assert.equal(slow.readyState, 1, 'allow an active link more time for the catalogue');
+    f.visible('hidden'); f.visible('visible'); await flush();
+    const stalled = f.sockets.at(-1);
+    assert.equal(stalled.readyState, 1);
+    f.runTimer(3000); await flush();
+    assert.equal(stalled.readyState, 3);
+    f.runtime.WebSocket = Normal;
+    f.runTimer(500); await flush();
+    assert.equal(f.sockets.length, 4);
+    assert.equal(f.sockets.at(-1).readyState, 1);
+    stalled.onclose({code: 1006});
+    assert.equal(f.sockets.at(-1).readyState, 1);
+    f.api.disconnect();
+  }
   equal(checks, 111, 'the complete fixed regression count executes');
   console.log(`DSH projection coalescing: ${checks} checks passed (isolated adapter; no live DSH/phone acceptance).`);
 })().catch(error => { console.error(error); process.exitCode = 1; });
