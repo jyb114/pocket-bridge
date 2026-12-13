@@ -48,9 +48,15 @@ Workspace image paths use the conversation's real DSH workspace boundary. An out
 5. Copy the complete HTTPS phone connection link. Keep its access key and `#k=` fragment private.
 6. Open the link on the phone. Select a project and conversation, or add a computer folder and create one. The host computer must remain awake and connected.
 
-Preview.21 is the image-preview candidate described in the [release notes](RELEASE_NOTES.md). Its actual interface was operated in a 390 by 650 desktop-browser phone viewport against real DSH 0.2.1-rc.2: a session's tool image loaded automatically and its original opened in the page. These observations are separate from a final installer and production recheck, and do not establish physical iPhone/Android or older npm-host acceptance. Earlier compact model, reasoning, goal and plan controls remain documented in [Preview.20 acceptance](docs/PREVIEW20-ACCEPTANCE.md). The desktop console retains its strict local **Start DSH** action. To close DSH, exit it from the DSH application.
+### Preview 22 downloads
 
-The verified npm build path remains available, but npm publication is deferred pending authorization for the intended npm account and package name. Signing in to DSH does not authorize npm publication. A community website [Preview.19 catalog update](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/8350) was submitted separately; neither a prepared package nor a website entry establishes availability in the npm-backed public Discover index. See the [distribution instructions](docs/DSH-PLUGIN.md#preparing-an-npm-distribution).
+- [Windows x64 installer](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.22/PocketBridge-1.0.0-preview.22-win-x64-Setup.exe) (unsigned)
+- [DSH plugin archive](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.22/pocket-bridge-1.0.0-preview.22.tgz) and [installation instructions](docs/DSH-PLUGIN.md)
+- [SHA-256 checksums](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.22/SHA256SUMS.txt) and [release notes](RELEASE_NOTES.md)
+
+The [community listing](https://awesome-dsh-plugin.com/p/jyb114/pocket-bridge/) has its own review cycle. Check the version in the install link. The GitHub archive works independently of the npm-backed Discover index. Installing from GitHub does not require an npm publisher account.
+
+See [manual verification](docs/MANUAL-ACCEPTANCE.md) for tested workflows and limitations. The desktop console includes **Start DSH** for local use. To close DSH, exit it from the DSH application.
 
 The Windows installer bundles Node.js and cloudflared with their license texts. It does not bundle DSH. Temporary tunnel addresses can change after a restart; use the newly copied link when that happens. A tunnel that is unavailable or disconnected does not mean a message was accepted. Do not repeatedly send an instruction with an uncertain delivery result.
 

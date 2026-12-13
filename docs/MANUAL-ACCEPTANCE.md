@@ -1,6 +1,12 @@
 # Manual acceptance
 
-The current product is DSH-only. See [DSH mobile acceptance](DSH-MOBILE-ACCEPTANCE.md) for the current candidate's actual browser operations, observed defects, isolated test evidence and remaining release checks. See [DSH compatibility](DSH-COMPATIBILITY.md) for the exact historical npm versions, actual workflows and unverified limits.
+## Preview 22
+
+The public DSH-only archive was installed in an isolated DSH Web 0.2.1-rc.2 profile on Windows. The Pocket Bridge panel appeared in DSH Settings. A separate run used the packaged gateway with an existing desktop DSH and dedicated test conversations. Mobile browser checks covered explicit pairing, project creation, new chats, text and attachment prompts, workspace download, reconnect, and transcript recovery. WebKit and Chromium both reopened the same two conversations with two user messages, two corresponding assistant replies and the sample attachment in each. The sample download matched the original bytes.
+
+These tests used desktop browser emulation and loopback networking, including a simulated forwarding route. They do not establish physical phone, carrier, public Quick Tunnel uptime or older-host compatibility. Private fixed-relay tests are separate from this public release.
+
+## Earlier previews
 
 Preview.20's compact model/reasoning card, separate goal/plan controls, dialog cleanup and backup-reminder preferences are tracked in [Preview.20 acceptance](PREVIEW20-ACCEPTANCE.md). Actual DSH 0.2.1-rc.2 model and reasoning selection, draft retention, goal creation/pause/clear and plan entry/exit readbacks were observed. Compaction failed to produce a useful summary and a model attempt reported insufficient provider balance; neither is a successful output result. The final isolated run passed 136 suites with 0 skips and 0 failures, excluding six live-only segments; the strict public secret scan was clean. The 38-check controls suite, 203-check actions suite and three backup suites passed. Preview.20 compiled-install and post-installation production checks are still unperformed. This round makes no physical iPhone/Android or additional old-version claim.
 
@@ -8,7 +14,7 @@ A separate real public-route send and backup-preparation flow used the installed
 
 Preview.19's npm installation, private-state retention and unchanged-runtime HTTPS phone-view recheck are recorded in [Preview.19 acceptance](PREVIEW19-ACCEPTANCE.md). Public Discover availability and compiled-installer verification are separate from local registry installation.
 
-The community website's Preview.19 update is submitted as [PR #8350](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/8350), awaiting review. npm account authorization and publication remain pending; neither the pull request nor a local package installation establishes availability in the public npm-backed Discover index.
+See the [current plugin installation instructions](DSH-PLUGIN.md) for distribution details.
 
 Preview.18's compact phone layout and loading checks are recorded in [Preview.18 acceptance](PREVIEW18-ACCEPTANCE.md). Preview.17's focused desktop-console startup and cold-start HTTPS-browser verification remain in [Preview.17 acceptance](PREVIEW17-ACCEPTANCE.md). The broader [Preview.16 acceptance](PREVIEW16-ACCEPTANCE.md) remains its separate historical original-desktop and live HTTPS-browser record. Historical records do not imply those old hosts were all rerun with Flash-1017 or the current release.
 
