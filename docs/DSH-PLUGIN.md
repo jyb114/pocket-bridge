@@ -13,13 +13,15 @@ offering a connection or changing the gateway state.
 
 ## Installation
 
-Install the [Preview 23 archive](https://github.com/jyb114/pocket-bridge/releases/tag/v1.0.0-preview.23) with your DSH plugin manager. In DSH Settings, open **Pocket Bridge**, start the bridge and copy your private link when the phone connection is ready.
+Install the [Preview 24 archive](https://github.com/jyb114/pocket-bridge/releases/tag/v1.0.0-preview.24) with your DSH plugin manager. In DSH Settings, open **Pocket Bridge**, start the bridge and copy your private link when the phone connection is ready.
 
 ```text
-dsh plugin --profile web add -w https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.23/pocket-bridge-1.0.0-preview.23.tgz
+dsh plugin --profile web add -w https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.24/pocket-bridge-1.0.0-preview.24.tgz
 ```
 
-Before installation, compare the SHA-256 of the archive with its entry in [SHA256SUMS.txt](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.23/SHA256SUMS.txt).
+Refresh the existing phone page. If you just updated your own computer and the phone asks you to verify the change, approve the update once. Keep your pairing data. If the change was unexpected, check the computer first.
+
+Before installation, compare the SHA-256 of the archive with its entry in [SHA256SUMS.txt](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.24/SHA256SUMS.txt).
 
 The community catalog updates separately. Its website can temporarily point to an earlier archive during review. The npm-backed Discover index requires separate distribution metadata.
 

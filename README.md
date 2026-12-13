@@ -10,7 +10,9 @@ Pocket Bridge is independent and unofficial. It is not affiliated with or endors
 
 Other community phone clients and plugins exist, including [DSH Mobile Remote](https://github.com/april-jk/dsh-mobile-plugin), [dsh-mobile](https://github.com/saya-ch/dsh-mobile), and [dsh-Remote](https://github.com/Blank-not-black/dsh-Remote). Pocket Bridge focuses on a small browser interface, a Windows installer, bounded thumbnail-first image viewing, protected content transport and exact-version compatibility reporting. Its optional plugin reuses an identified gateway and exposes actionable local diagnostics. Consult each project's own platform, protocol and security requirements before choosing it.
 
-## Preview 23
+## Preview 24
+
+Refresh the existing phone page. If you just updated your own computer and the phone asks you to verify the change, approve the update once. Keep your pairing data. If the change was unexpected, check the computer first.
 
 Copy your private connection link from DSH Settings and open it on your phone. Keep the computer awake and DSH running. The phone view keeps Send and Stop within reach when the keyboard opens. You can switch models, check permissions and open activity without leaving the conversation.
 
@@ -48,11 +50,11 @@ Workspace image paths use the conversation's real DSH workspace boundary. An out
 5. Copy the complete HTTPS phone connection link. Keep its access key and `#k=` fragment private.
 6. Open the link on the phone. Select a project and conversation, or add a computer folder and create one. The host computer must remain awake and connected.
 
-### Preview 23 downloads
+### Preview 24 downloads
 
-- [Windows x64 installer](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.23/PocketBridge-1.0.0-preview.23-win-x64-Setup.exe) (unsigned)
-- [DSH plugin archive](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.23/pocket-bridge-1.0.0-preview.23.tgz) and [installation instructions](docs/DSH-PLUGIN.md)
-- [SHA-256 checksums](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.23/SHA256SUMS.txt) and [release notes](RELEASE_NOTES.md)
+- [Windows x64 installer](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.24/PocketBridge-1.0.0-preview.24-win-x64-Setup.exe) (unsigned)
+- [DSH plugin archive](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.24/pocket-bridge-1.0.0-preview.24.tgz) and [installation instructions](docs/DSH-PLUGIN.md)
+- [SHA-256 checksums](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.24/SHA256SUMS.txt) and [release notes](RELEASE_NOTES.md)
 
 The [community listing](https://awesome-dsh-plugin.com/p/jyb114/pocket-bridge/) has its own review cycle. Check the version in the install link. The GitHub archive works independently of the npm-backed Discover index. Installing from GitHub does not require an npm publisher account.
 
@@ -108,7 +110,7 @@ Model and reasoning choices use the same compact card, with a back action that k
 
 History is paged, unchanged message rows are reused, streaming updates are coalesced, and images load small thumbnails near the viewport before an explicit original read. These reduce work without removing content, authentication, or encryption. Network speed, tunnel stability, runtime discovery, and the amount of history can still affect response time; thumbnail-first loading is not a guarantee of a faster first conversation load.
 
-The computer's public-asset compression cache checks current source bytes and file identity on every request it receives. Brotli quality 5 reduces first-miss compression work; gzip remains at level 6. The largest Lite script is preloaded from its existing fingerprinted path without changing execution order. On a previously trusted origin, fixed public scripts can be reused from the phone's cache after their bytes, active pin and access-key epoch are rechecked. The emergency updater and manifest stay online; installing new code still requires the normal explicit verified update. A new origin or an empty cache still needs its first download. Private conversation and file responses are not added to this public cache.
+The computer's public-asset compression cache checks current source bytes and file identity on every request it receives. Brotli quality 5 reduces first-miss compression work; gzip remains at level 6. The browser prioritizes the deferred Lite script and preserves execution order. On a previously trusted origin, fixed public scripts can be reused from the phone's cache after their bytes, active pin and access-key epoch are rechecked. The emergency updater and manifest stay online; installing new code still requires the normal explicit verified update. A new origin or an empty cache still needs its first download. Private conversation and file responses are not added to this public cache.
 
 Concurrent modern-session queue, goal and model reads share only an in-flight request, with a one-second join window and fresh reads after mutations or connection changes. Repeated catalog updates preserve unchanged navigation buttons instead of recreating them. In the recorded desktop-browser tunnel run, static scripts and DOMContentLoaded improved, but first conversation content still took about nine seconds and did not beat the earlier run. Fresh Windows process discovery remains a measured bottleneck. See [Preview.18 acceptance](docs/PREVIEW18-ACCEPTANCE.md) for the actual timings, measurement method and device limits.
 

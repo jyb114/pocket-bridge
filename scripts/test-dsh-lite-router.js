@@ -22,8 +22,6 @@ function attribute(tag, name) {
   return match ? match[1] ?? match[2] ?? match[3] ?? '' : null;
 }
 function verifyLiteAssets(markup) {
-  // A preload href is a fetch hint, not a second script execution. Inspect the
-  // actual external script tags rather than the first pathname in the HTML.
   const scripts = [...markup.matchAll(/<script\b([^>]*)>/gi)].map(match => match[1]);
   const sources = scripts.map(tag => attribute(tag, 'src'));
   const external = sources.filter(Boolean);
@@ -43,11 +41,11 @@ function verifyLiteAssets(markup) {
     'the router must defer UI mount until encryption and the current desktop adapter are loaded');
   const preloads = [...markup.matchAll(/<link\b([^>]*)>/gi)].map(match => match[1])
     .filter(tag => attribute(tag, 'rel') === 'preload');
-  assert.equal(preloads.length, 1, 'only the existing large UI script is preloaded');
-  assert.equal(attribute(preloads[0], 'href'), '/dsh-lite-ui.js', 'preload must retain the execution URL');
-  assert.equal(attribute(preloads[0], 'as'), 'script');
-  assert.equal(attribute(preloads[0], 'fetchpriority'), 'high');
-  assert.equal(attribute(preloads[0], 'crossorigin'), null, 'preload must retain classic-script request credentials');
+  // WebKit can reuse a preloaded integrity warning even after a verified update.
+  assert.equal(preloads.length, 0, 'do not preload the blocked UI response');
+  const ui = scripts[sources.indexOf('/dsh-lite-ui.js')];
+  assert.equal(attribute(ui, 'fetchpriority'), 'high', 'prioritize the deferred UI script');
+  assert.equal(attribute(ui, 'crossorigin'), null, 'retain classic-script request credentials');
 }
 verifyLiteAssets(html);
 assert.throws(() => verifyLiteAssets(html.replace('</head>', '<script src="/dsh-lite-ui.js" defer></script></head>')),
@@ -56,9 +54,11 @@ assert.throws(() => verifyLiteAssets(html.replace('src="/dsh-lite-ui.js" defer',
   /must defer execution/);
 assert.throws(() => verifyLiteAssets(html.replace('src="/dsh-lite-ui.js" defer', 'src="/dsh-lite-ui.js" defer async')),
   /must retain ordered execution/);
-assert.throws(() => verifyLiteAssets(html.replace('href="/dsh-lite-ui.js"', 'href="/different-ui.js"')),
-  /preload must retain the execution URL/);
-assert.throws(() => verifyLiteAssets(html.replace('rel="preload"', 'rel="preload" crossorigin="anonymous"')),
+assert.throws(() => verifyLiteAssets(html.replace('</head>',
+  '<link rel="preload" href="/dsh-lite-ui.js" as="script"></head>')), /do not preload/);
+assert.throws(() => verifyLiteAssets(html.replace('defer fetchpriority="high"', 'defer')),
+  /prioritize the deferred UI script/);
+assert.throws(() => verifyLiteAssets(html.replace('defer fetchpriority="high"', 'defer fetchpriority="high" crossorigin="anonymous"')),
   /request credentials/);
 
 // Execute the gateway's actual root branch. A remote phone must receive the

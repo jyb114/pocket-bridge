@@ -1,6 +1,8 @@
-# Pocket Bridge 1.0.0-preview.23
+# Pocket Bridge 1.0.0-preview.24
 
-The phone view keeps Send and Stop within reach when the keyboard opens. You can switch models, check permissions and open activity without leaving the conversation.
+On some phones, approving an update could leave the conversation stuck on a component error. The phone now gives the main script high priority without preloading the previous warning.
+
+Refresh the existing phone page. If you just updated your own computer and the phone asks you to verify the change, approve the update once. Keep your pairing data. If the change was unexpected, check the computer first.
 
 ## Getting started
 
@@ -8,7 +10,12 @@ The phone view keeps Send and Stop within reach when the keyboard opens. You can
 2. In the plugin, open DSH Settings and copy the private phone link once the gateway is ready. Open **Show connection** to use the QR code. The Windows app also provides a connection console.
 3. Open the link in your phone browser and follow the pairing instructions. Keep the link and pairing code private.
 
-## Changes
+## Phone updates
+
+- The browser loads the UI through a single deferred script. The update still requires code verification.
+- The gateway, pairing flow and encryption settings are unchanged.
+
+## Included from Preview 23
 
 - The phone reconnects when the network returns and checks stalled connections. Your draft stays in the composer. Reconnecting never resends a command.
 - A long queue or active goal can no longer push the send controls off a small screen. Dismiss the keyboard to see the queue and goal again.

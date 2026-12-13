@@ -1,5 +1,13 @@
 # Manual acceptance
 
+## Preview 24
+
+On the same origin, pair a phone with an older build and open a test conversation. Upgrade the computer while keeping the browser data. Repeat with a second profile that has reloaded the older build once. Test both WebKit and Chromium.
+
+1. Refresh. Check that the saved script fingerprint stays unchanged until approval. The old UI or a blocked component may appear with the update prompt.
+2. Approve the expected update once. Check that the new fingerprint is stored, the project list returns and the model shortcut works without another pairing.
+3. Reopen the same link, switch to activity and return to the conversation. Confirm that no message was sent by the refresh.
+
 ## Preview 23
 
 Two isolated mobile browser profiles opened a signed-in desktop DSH test project through a local forwarding proxy. Each profile resumed a background tab four times, recovered from one dropped socket and reconnected after going offline. Both retained the draft and restored the test messages and attachment on all six attempts.

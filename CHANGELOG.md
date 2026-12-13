@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-preview.24 - Mobile update recovery
+
+- On some phones, approving an update could leave the conversation stuck on a component error. The phone now gives the main script high priority without preloading the previous warning.
+- Refresh the existing phone page. If you just updated your own computer and the phone asks you to verify the change, approve the update once. Keep your pairing data. If the change was unexpected, check the computer first.
+
 ## 1.0.0-preview.23 - Phone controls and connection recovery
 
 - The phone reconnects when the network returns and checks stalled connections. Your draft stays in the composer. Reconnecting never resends a command.
