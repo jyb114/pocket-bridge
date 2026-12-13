@@ -367,6 +367,22 @@ function responseBody(input) {
   return null;
 }
 
+// The Lite sidebar consumes title and selection metadata only.
+// Keep cursor and ordering intact. Full history and live projections have separate reads.
+function sidebarItem(item) {
+  if (!plainRecord(item)) return null;
+  const v = item.projections?.values;
+  const model = m => plainRecord(m) ? { provider: m.provider, model: m.model, reasoningEffort: m.reasoningEffort } : null;
+  const values = {
+    title: typeof v?.title === 'string' ? v.title : null,
+    agentPreset: typeof v?.agentPreset === 'string' ? v.agentPreset : null,
+    sessionListMetadata: { blank: v?.sessionListMetadata?.blank },
+    modelSelection: { next: model(v?.modelSelection?.next), lastUsed: model(v?.modelSelection?.lastUsed) },
+    plan: { active: v?.plan?.active, pending: v?.plan?.pending }
+  };
+  return { sessionId: item.sessionId, blank: item.blank, projections: { values } };
+}
+
 function createDshLiteRpc(options = {}) {
   if (typeof options.callUpstream !== 'function') throw new TypeError('callUpstream is required');
   if (!!options.promptState !== (typeof options.promptContext === 'function')) throw new TypeError('Prompt state requires trusted context');
@@ -499,6 +515,10 @@ function createDshLiteRpc(options = {}) {
       if (!decoded) { reply(502, { error: 'upstream-rpc-invalid' }); return; }
       if (promptContext && decoded.ok === true && decoded.value?.accepted === true) {
         decoded.value.bridgeOperation = options.promptState.accepted(promptContext, input.request);
+      }
+      if (options.compactSessionList === true && input.method === 'session/list' &&
+          decoded.ok === true && Array.isArray(decoded.value?.items)) {
+        decoded.value.items = decoded.value.items.map(sidebarItem);
       }
       // Keep the official result including a domain failure. Never proxy
       // arbitrary upstream headers, cookies, redirects, or raw error pages.

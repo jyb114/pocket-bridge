@@ -153,6 +153,8 @@
 
 
   function paint() {
+    // An early network event can arrive before the document body exists.
+    if (!document.body) return;
     var el = badge();
     var info = state.info;
     var k = info && info.arrival ? info.arrival.kind : 'tunnel';

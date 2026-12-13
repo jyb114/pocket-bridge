@@ -569,8 +569,8 @@
       publishWorkspaces();
       settleInitial(true);
       reconnecting = false;
-      reconnectCount = 0;
-      reconnectSince = 0;
+      // A healthy catalogue does not prove that the selected chat can resume.
+      if (!activeSessionId) { reconnectCount = 0; reconnectSince = 0; }
       emit({ type: 'status', state: 'connected' });
       refreshSessionSummaries();
     } else if (value.type === 'upsert' && value.workspace) {
@@ -598,6 +598,7 @@
         settleSession(null, error('电脑返回的对话快照无效，请重连。'));
         return;
       }
+      reconnectCount = 0; reconnectSince = 0;
       activeJournal = value.records.slice();
       activeCursor = value.cursor;
       activeFirstSeq = range.first === null ? activeCursor + 1 : range.first;

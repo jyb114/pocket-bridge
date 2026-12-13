@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0-preview.22 - Faster conversation lists and easier pairing
+
+- Register an explicitly paired local browser so it can send the first message with a verified device receipt.
+- Transfer only the sidebar fields used by the phone. Full conversation history and live controls remain separate.
+- Back off on repeated failures to open a chat even if the project list loads successfully.
+
+- Copy the private phone link directly from DSH Settings once the bridge is ready. The QR code remains available under **Show connection**.
+- Open a project and type while the backup address reminder is visible. Tap the reminder to check and copy the current alternate address. The existing reminder frequency and the option to turn reminders off still apply.
+- During normal startup, download the legacy mobile adapter only when the connected DSH runtime requires it. Explicit code updates still verify the full trusted file set. The updater can fetch up to three scripts at a time and keeps the previous version active if verification fails.
+- Reuse an in-memory thumbnail when two previews of the same image are requested together. This saves a second Windows image conversion and keeps the original file permissions and preview size limits.
+- Remove pairing codes, private entry paths and query values from ordinary gateway diagnostics.
+
 ## 1.0.0-preview.21 - Thumbnail-first conversation images (candidate)
 
 - Recognize supported local Markdown image and file links as safe DOM controls. Keep link parsing separate from file authorization; do not turn a model-provided path into an unrestricted browser link or automatically fetch remote image URLs.

@@ -207,6 +207,14 @@
       } catch (_) { backupDocumentState.reminder.persistent = false; }
     }
     var disposed = false, loading = false, serial = 0, panel = null, nodes = null, snapshot = null, reminderNotice = '';
+    var entryReminder = doc.getElementById && doc.getElementById('backup-entry-reminder');
+    if (entryReminder) {
+      doc.getElementById('backup-entry-open').onclick = function () { show(); };
+      doc.getElementById('backup-entry-dismiss').onclick = function () {
+        entryReminder.hidden = true;
+        if (options.opener) options.opener.focus();
+      };
+    }
     var checking = null, nextCheck = 0, failures = 0, readSerial = 0, readCancels = new Set(), copyWaitCancel = null;
     var focusPromptTimer = null, promptAfter = 0;
     var targetIdentity = '';
@@ -476,6 +484,7 @@
     }
     function show(initial) {
       if (disposed) return;
+      if (entryReminder) entryReminder.hidden = true;
       if (panel && panel.isConnected) { render(); return; }
       backupDocumentState.consumed = true; autoValue = null;
       cancelFocusPrompt();
@@ -589,7 +598,11 @@
           (typeof focused.closest === 'function' && focused.closest('[contenteditable="true"]')))) return;
       var pending = autoValue; autoValue = null;
       if (pending.current && pending.current() && (!pending.url ||
-          (Date.now() - pending.checkedAt <= MAX_AGE && pending.checkedAt <= Date.now() + 5000))) show(pending);
+          (Date.now() - pending.checkedAt <= MAX_AGE && pending.checkedAt <= Date.now() + 5000))) {
+        if (!entryReminder) { show(pending); return; } // A previously cached shell.
+        backupDocumentState.consumed = true;
+        entryReminder.hidden = false;
+      }
     }
     async function monitor() {
       if (!ready() || doc.hidden || loading || checking || (preparation && preparation.busy())) return;
@@ -609,6 +622,7 @@
       if (disposed) return;
       if (preparation) preparation.update();
       if (!ready() || doc.hidden) {
+        if (entryReminder) entryReminder.hidden = true;
         cancelFocusPrompt();
         serial++; cancelReads(); checking = null; loading = false; snapshot = null; autoValue = null;
         nextCheck = 0; observeTarget(null); render(); return;
@@ -626,6 +640,7 @@
       if (event.persisted) { backupDocumentState.eligible = false; invalidate(); }
     }
     function invalidate() {
+      if (entryReminder) entryReminder.hidden = true;
       cancelFocusPrompt();
       if (preparation) preparation.cancel();
       serial++; cancelReads(); checking = null; loading = false; snapshot = null; autoValue = null; nextCheck = 0;

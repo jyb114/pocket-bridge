@@ -29,7 +29,8 @@ function verifyLiteAssets(markup) {
   const external = sources.filter(Boolean);
   assert.equal(new Set(external).size, external.length, 'external scripts must not execute twice');
   const required = ['/e2ee.js', '/dsh-lite-pin.js', '/dsh-lite-adapter.js',
-    '/dsh-lite-legacy.js', '/dsh-lite-router.js', '/dsh-lite-ui.js'];
+    '/dsh-lite-router.js', '/dsh-lite-ui.js'];
+  assert.ok(!external.includes('/dsh-lite-legacy.js'), 'load the legacy adapter only when selected');
   const order = required.map(name => {
     assert.equal(sources.filter(value => value === name).length, 1, name + ' must execute exactly once');
     const index = sources.indexOf(name), tag = scripts[index];
@@ -39,7 +40,7 @@ function verifyLiteAssets(markup) {
     return index;
   });
   assert.ok(order.every((index, i) => i === 0 || index > order[i - 1]),
-    'the router must defer UI mount until both adapters and encryption are loaded');
+    'the router must defer UI mount until encryption and the current desktop adapter are loaded');
   const preloads = [...markup.matchAll(/<link\b([^>]*)>/gi)].map(match => match[1])
     .filter(tag => attribute(tag, 'rel') === 'preload');
   assert.equal(preloads.length, 1, 'only the existing large UI script is preloaded');
@@ -173,6 +174,12 @@ async function fixture(profile, options = {}) {
 (async () => {
   const newRuntime = await fixture('remote-mux');
   assert.equal(newRuntime.mounts[0], newRuntime.remote);
+  assert.deepEqual(newRuntime.scripts, []);
+  const lazyLegacy = await fixture('legacy-events', {
+    missingLegacy: true, scriptLoads: { '/dsh-lite-legacy.js': ['success'] }
+  });
+  assert.deepEqual(lazyLegacy.scripts, ['/dsh-lite-legacy.js']);
+  assert.equal(lazyLegacy.mounts[0], lazyLegacy.legacy);
   for (const id of ['classic-view','settings-classic']) {
     assert.equal(newRuntime.nodes.get(id).hidden, true);
     assert.equal(newRuntime.nodes.get(id).href, undefined, 'remote classic fallback is removed before adapter mount');

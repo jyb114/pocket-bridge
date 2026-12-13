@@ -14,6 +14,7 @@ const NODE = process.execPath;
  * 回答不了的就别放进来 —— 一个在 CI 上时红时绿的清单比没有清单更糟。
  */
 const SUITE = [
+  ['test-gateway-log-privacy.js', [], 'Ordinary gateway diagnostics omit pairing credentials and private request values'],
   ['test-dsh-plugin-host.js', [], 'Plugin HTTP entry is direct-loopback only, authenticates through its DSH host and aborts on disposal (owned HTTP fixtures; no live DSH)'],
   ['test-dsh-plugin-controller.js', [], 'Plugin controls only its selected gateway identity and DSH target; startup and stop admission fail closed (owned servers and synthetic children)'],
   ['test-dsh-plugin-language.js', [], 'Panel-local ZH/EN/ES language events preserve control state, secrets and pending actions (isolated React fixture)'],

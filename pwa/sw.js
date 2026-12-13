@@ -42,6 +42,9 @@ const LITE_CACHE_FIRST_PATHS = new Set(['/e2ee.js', '/i18n.js', '/dsh-lite-lang.
 let codeStateRevision = 0;
 let codeStateMutations = 0;
 let codeStateWrites = Promise.resolve();
+const PIN_UPDATE_READ_LIMIT = 3;
+const pinUpdateReadWaiters = [];
+let pinUpdateReads = 0;
 
 function mutateCodeState(action) {
   // Invalidate readers before the first asynchronous storage operation, even
@@ -174,27 +177,53 @@ async function writeCachedBody(url, hash, body) {
   } catch (err) { /* 存不下不影响本次 */ }
 }
 
+async function withPinUpdateRead(read) {
+  // Share the budget across tabs that request an explicit update together.
+  if (pinUpdateReads < PIN_UPDATE_READ_LIMIT) pinUpdateReads++;
+  else await new Promise(resolve => pinUpdateReadWaiters.push(resolve));
+  try { await read(); }
+  finally {
+    const next = pinUpdateReadWaiters.shift();
+    if (next) next();
+    else pinUpdateReads--;
+  }
+}
+
 async function stageVerifiedPin(manifest) {
   const files = manifest && manifest.files;
   if (!files || typeof files !== 'object' || Array.isArray(files) ||
-      LITE_PIN_REQUIRED.some((path) => !PIN_HASH.test(files[path] || ''))) {
+      LITE_PIN_REQUIRED.some((path) => !Object.prototype.hasOwnProperty.call(files, path))) {
     throw new Error('code manifest is incomplete');
   }
-  const paths = Object.keys(files);
-  if (!paths.length || paths.length > 64) throw new Error('code manifest has too many entries');
-  const staged = [];
-  for (const path of paths) {
-    const hash = files[path];
-    if (!PUBLIC_CODE_PATHS.has(path) || !PIN_HASH.test(hash || ''))
+  const entries = Object.entries(files);
+  if (!entries.length || entries.length > 64) throw new Error('code manifest has too many entries');
+  for (const [path, hash] of entries) {
+    if (!PUBLIC_CODE_PATHS.has(path) || typeof hash !== 'string' ||
+        !PIN_HASH.test(hash) || hash !== hash.toLowerCase())
       throw new Error('code manifest contains an invalid script');
-    // A worker's own fetch bypasses its fetch event. Avoid the browser HTTP
-    // cache so the bytes we hash are the same release the gateway now serves.
-    const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin' });
-    if (!response.ok) throw new Error('updated script unavailable');
-    const body = await response.arrayBuffer();
-    if (await sha256Hex(body) !== hash) throw new Error('updated script hash mismatch');
-    staged.push({ path, hash, body });
   }
+  const staged = new Array(entries.length);
+  let cursor = 0;
+  let failure = null;
+  async function verifyRemaining() {
+    while (!failure && cursor < entries.length) {
+      const index = cursor++;
+      await withPinUpdateRead(async () => {
+        if (failure) return;
+        const [path, hash] = entries[index];
+        try {
+          // Read the current public bytes, bypassing the HTTP cache.
+          const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
+          if (!response.ok) throw new Error('updated script unavailable');
+          const body = await response.arrayBuffer();
+          if (await sha256Hex(body) !== hash) throw new Error('updated script hash mismatch');
+          staged[index] = { path, hash, body };
+        } catch (error) { failure ??= { error }; }
+      });
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(PIN_UPDATE_READ_LIMIT, entries.length) }, verifyRemaining));
+  if (failure) throw failure.error;
   // Write every new body under its hash before changing the active pin. If a
   // write fails, the old pin and its old-hash cache entries remain untouched.
   const cache = await caches.open(BODY_CACHE);

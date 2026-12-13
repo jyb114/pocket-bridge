@@ -304,6 +304,7 @@ function sweepOrphanBrowsers() {
 class Browser {
   constructor(proc, port, wsUrl) {
     this.proc = proc;
+    this.ownedPages = new Set();
     this.port = port;
     this.ws = new MiniWS(wsUrl);
     this.id = 0;
@@ -441,6 +442,7 @@ class Browser {
       targetId: t.id
     };
 
+    this.ownedPages.add(session);
     await session.ws.connect();
     session.ws.on('message', (txt) => {
       let m;
@@ -551,6 +553,7 @@ class Browser {
     };
 
     session.close = () => {
+      this.ownedPages.delete(session);
       try { session.ws.close(); } catch (err) { }
     };
 
@@ -558,6 +561,13 @@ class Browser {
   }
 
   kill() {
+    // On Windows the headless launcher may exit after handing off to Edge.
+    // Close the private test browser via its own connection, including page sockets.
+    if (this.ownedPages) {
+      for (const page of this.ownedPages) { try { page.ws.close(); } catch {} }
+      this.ownedPages.clear();
+      try { this.ws.send(JSON.stringify({ id: ++this.id, method: 'Browser.close' })); } catch {}
+    }
     try { this.ws.close(); } catch (err) { }
     try { this.proc.kill(); } catch (err) { }
     // Only signal this instance's held ChildProcess. Never clean by a shared

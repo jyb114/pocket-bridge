@@ -212,6 +212,9 @@ a.record-file { display: inline-flex; align-items: center; text-decoration: none
 .control-card .files-status { margin: 8px 0 0; font-size: .81rem; }
 .control-card .plan-controls > .screen-action, .control-card .compact-run { width: 100%; }
 .backup-reminder-settings { display: grid; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.backup-entry-reminder:not([hidden]) { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; padding-inline: 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.backup-entry-reminder button { min-height: 44px; min-width: 44px; padding: 4px 8px; background: transparent; color: var(--ink); border: 0; font: inherit; cursor: pointer; }
+#backup-entry-open { text-decoration: underline; text-underline-offset: .2em; }
 .backup-reminder-settings label { color: var(--ink); font-weight: 600; }
 .backup-reminder-settings select, .backup-reminder-settings input { width: 100%; max-width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 1rem; }
 .backup-reminder-settings .panel-line { margin: 0; font-size: .82rem; }

@@ -81,6 +81,32 @@ async function main() {
   }
   const f = fixture(); f.queue.push(response(running())); f.controller.start(); await tick();
   check('initial status load never requests the private phone URL', () => { assert.equal(f.requests.length, 1); assert.equal(f.requests[0].url, '/pocket-bridge/status'); assert.equal(f.controller.getState().connection, null); });
+  const directCopy = fixture();
+  directCopy.queue.push(response(running())); directCopy.controller.start(); await tick();
+  const copyUrl = privateLink(), writes = [];
+  directCopy.queue.push(response(pairing(copyUrl)));
+  await directCopy.controller.reveal(async value => writes.push(value));
+  check('one-click copy uses the same authorized endpoint without revealing a URL or QR', () => {
+    assert.equal(directCopy.requests[1].url, '/pocket-bridge/connection');
+    assert.deepEqual(writes, [copyUrl]);
+    assert.equal(directCopy.controller.getState().connection, null);
+    assert.match(directCopy.controller.getState().note, /Private link copied/);
+    assert(!JSON.stringify(directCopy.controller.getState()).includes(copyUrl));
+  });
+  directCopy.queue.push(response(pairing(copyUrl)));
+  await directCopy.controller.reveal(async () => { throw new Error('clipboard-denied'); });
+  check('blocked clipboard offers manual reveal and keeps credentials hidden', () => {
+    assert.equal(directCopy.controller.getState().connection, null);
+    assert.match(directCopy.controller.getState().note, /Choose Show connection/);
+    assert.equal(directCopy.controller.getState().controlsReady, true);
+  });
+  directCopy.queue.push(response({ ...pairing(copyUrl), expiresAt: new Date(directCopy.env.now() - 1).toISOString() }));
+  await directCopy.controller.reveal(async value => writes.push(value));
+  check('expired copy never writes to the clipboard and requires fresh authorization status', () => {
+    assert.deepEqual(writes, [copyUrl]);
+    assert.equal(directCopy.controller.getState().code, 'connection-unavailable');
+  });
+  directCopy.controller.dispose();
   const url = privateLink(); f.queue.push(response(pairing(url))); await f.controller.reveal();
   check('explicit reveal uses same-origin JSON POST with no-store and native Origin handling', () => {
     const request = f.requests[1]; assert.equal(request.url, '/pocket-bridge/connection'); assert.equal(request.options.method, 'POST'); assert.equal(request.options.body, '{}'); assert.equal(request.options.credentials, 'same-origin'); assert.equal(request.options.cache, 'no-store'); assert.equal(request.options.headers['Content-Type'], 'application/json'); assert(!('Origin' in request.options.headers));

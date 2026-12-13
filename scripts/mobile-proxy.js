@@ -181,7 +181,7 @@ const dshPromptState = require('./dsh-prompt-state.js').createDshPromptState({
   directory: path.join(LOG_DIR, 'prompt-operations')
 });
 const serveDshLiteRpcE2ee = e2eeWrap(require('./dsh-lite-rpc.js')
-  .createDshLiteRpc({ callUpstream: callDshLiteUpstream, promptState: dshPromptState,
+  .createDshLiteRpc({ compactSessionList: true, callUpstream: callDshLiteUpstream, promptState: dshPromptState,
     promptContext: async req => {
       // Backup reissue preserves sessions' device ID. Hostname/cookie changes
       // therefore do not erase uncertain operation identities.
@@ -345,8 +345,25 @@ function rotateLogIfNeeded() {
   } catch (e) { /* 转不动就继续写，不能因为日志把服务搞挂 */ }
 }
 
-function log(msg) {
-  const line = `${new Date().toISOString()} ${msg}\n`;
+// Keep ordinary diagnostics separate from the owner's explicit link/PIN display.
+function redactGatewayLog(msg) {
+  return String(msg)
+    .replace(/(https?:\/\/)[^\/\s"'<>?#@]+@/gi, '$1[private]@')
+    .replace(/((?:\/|%2f)[kt](?:\/|%2f))[^\/?#\s"'<>]*/gi, '$1[private]')
+    .replace(/([?&#](?:code|pin|k|key|relay|grant|token|access[-_]?key|secret)=)[^&#\s"'<>]*/gi, '$1[private]')
+    .replace(/[\x00-\x1f\x7f]/g, ' ');
+}
+
+function requestLogPath(value) {
+  try {
+    const pathname = new URL(String(value), 'http://localhost').pathname;
+    return redactGatewayLog(pathname).slice(0, 140);
+  } catch { return '[invalid request path]'; }
+}
+
+function log(msg, requestPath, suffix = '') {
+  const text = requestPath === undefined ? msg : msg + requestLogPath(requestPath) + suffix;
+  const line = `${new Date().toISOString()} ${redactGatewayLog(text)}\n`;
   try { fs.appendFileSync(LOG_FILE, line); } catch (e) { /* 日志失败不影响服务 */ }
   // 每 500 次才查一次文件大小 —— statSync 不贵，但也没必要每行都做
   if (++logWrites % 500 === 0) rotateLogIfNeeded();
@@ -512,7 +529,7 @@ function writePairCodeFile() {
     // 只有内容变了才写：每次启动都重写会把「这张码什么时候发出去的」刷新成
     // 「现在」，于是 90 天过期这条判据永远不成立（一条永久有效的码）。
     if (pairCode.writeIfChanged(PAIR_CODE_FILE, PAIR_CODE)) {
-      log(`配对码已更新：${PAIR_CODE}（重启不再更换；要换在控制台点「换一个配对码」）`);
+      log('配对码已更新（可在电脑控制台查看）');
     } else {
       log('配对码沿用上一张（重启不更换；签发满 90 天或手动更换才会变）');
     }
@@ -532,7 +549,7 @@ function currentPairCode() {
     const active = pairCode.current(PAIR_CODE_FILE);
     if (active.code !== PAIR_CODE) {
       PAIR_CODE = active.code;
-      log(`配对码已更新：${PAIR_CODE}（签发满 90 天或文件被更换）`);
+      log('配对码已更新（签发满 90 天或文件被更换）');
     }
     return PAIR_CODE;
   } catch (err) {
@@ -3601,12 +3618,12 @@ function handleConsole(req, res, u) {
         // 「只换钥匙、不断开手机」那种轻量轮换仍然留着（rotate-e2ee），
         // 收在设置页的高级里。
         try {
-          const out1 = require('child_process').execFileSync(
+          require('child_process').execFileSync(
             process.execPath,
             [path.join(BASE, 'scripts', 'rotate-key.js'), '--revoke-sessions'],
-            { encoding: 'utf8', timeout: 20000, windowsHide: true }
+            { timeout: 20000, windowsHide: true, stdio: 'ignore' }
           );
-          log(`换新地址：已轮换访问密钥 ${out1.trim().split('\n').join(' | ')}`);
+          log('换新地址：已轮换访问密钥');
 
           // 加密密钥也换。这里不发推送 —— 马上要重启，重启助手会统一推一条
           // 带一次性票据的新地址，推两次只会让人以为出了两回事。
@@ -3635,12 +3652,12 @@ function handleConsole(req, res, u) {
           result = { ok: false, message: `刚刚换过地址，请等 ${waitKey} 秒再换。` };
         } else
         try {
-          const out = require('child_process').execFileSync(
+          require('child_process').execFileSync(
             process.execPath,
             [path.join(BASE, 'scripts', 'rotate-key.js'), '--revoke-sessions'],
-            { encoding: 'utf8', timeout: 20000, windowsHide: true }
+            { timeout: 20000, windowsHide: true, stdio: 'ignore' }
           );
-          log(`已轮换访问密钥: ${out.trim().split('\n').join(' | ')}`);
+          log('已轮换访问密钥');
           result = {
             ok: true,
             restarting: restartSelfSoon('换访问密钥', { notifyAddress: true }),
@@ -4021,7 +4038,7 @@ function proxyRequest(req, res, runtimeChecked = false) {
         // 排查「页面能打开但读不到数据」时，/api 下的请求是第一手证据，
         // 所以这里无论成败都记一笔。
         if (up.statusCode >= 400 || String(req.url).startsWith('/api')) {
-          log(`${up.statusCode} ${req.method} ${String(req.url).slice(0, 140)}`);
+          log(`${up.statusCode} ${req.method} `, req.url);
         }
         res.writeHead(up.statusCode, cacheableAssetHeaders(req, up));
         up.pipe(res);
@@ -4220,7 +4237,7 @@ function proxyRequest(req, res, runtimeChecked = false) {
       // No executable means no possible auto-start: do not send a refresh loop.
       if (handleMissingDsh(req, res)) return;
 
-      log(`DSH 未运行（${req.method} ${String(req.url).slice(0, 80)}），触发自动启动`);
+      log(`DSH 未运行（${req.method} `, req.url, '），触发自动启动');
       ensureDshRunning().then((ok) => {
         log(ok ? 'DSH 已就绪，刷新页面即可使用' : 'DSH 自动启动未成功');
       });
@@ -4238,7 +4255,7 @@ function proxyRequest(req, res, runtimeChecked = false) {
       return;
     }
 
-    log(`反代失败 ${req.method} ${req.url}: ${err.message}`);
+    log(`反代失败 ${req.method} `, req.url, `: ${err.message}`);
     if (!res.headersSent) {
       res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
       res.end(`upstream error: ${err.message}`);
@@ -4307,7 +4324,7 @@ function proxyRequest(req, res, runtimeChecked = false) {
       upstream.removeHeader('x-dsh-e2ee-type');
       upstream.setHeader('content-type', origType);
       upstream.setHeader('content-length', String(plain.length));
-      log(`/api 加密请求：解开成功（密文 ${raw.length} → 明文 ${plain.length} 字节）→ ${req.method} ${String(req.url).slice(0, 60)}`);
+      log(`/api 加密请求：解开成功（密文 ${raw.length} → 明文 ${plain.length} 字节）→ ${req.method} `, req.url);
       upstream.end(plain);
     });
     return;
@@ -4541,7 +4558,7 @@ function e2eeWrap(handler, options) {
     let finished = false;
     const bail = (why, code) => {
       if (finished) return; finished = true;
-      log(`加密通道没能解开请求（${req.url}）：${why}`);
+      log('加密通道没能解开请求（', req.url, `）：${why}`);
       try {
         if (!res.headersSent) {
           const refusalCode = typeof code === 'string' && /^(?:replayed-request|replay-[a-z-]+|encrypted-body-required)$/.test(code) ? code : 'decryption-failed';
@@ -4996,7 +5013,9 @@ function handleRequestInner(req, res, proofDeadline) {
     // 时间无关比较，这里漏了。
     if (safeEqualStr(code, activePairCode)) {
       pairClearFailures(peer);
-      const cookies = (isLocalRequest(req) || isSelfCheck(req) || isSelfClientRequest(req))
+      // Explicit PIN pairing must establish a device for action receipts, even
+      // in a local browser. Self-checks alone never become enrolled phones.
+      const cookies = isSelfCheck(req)
         ? [SET_COOKIE_VALUE]
         : (() => {
           const made = sessions.create({
@@ -5017,7 +5036,7 @@ function handleRequestInner(req, res, proofDeadline) {
       return;
     }
     pairRecordFailure(peer);
-    log(`配对失败，收到 code=${code}`);
+    log('配对失败：提交的配对码不正确');
     res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' });
     res.end(noticePage(req, lang, pageText(lang).errors.wrongCode));
     return;
@@ -5230,8 +5249,7 @@ function handleRequestInner(req, res, proofDeadline) {
     const host = String(req.headers.host || '-');
     const ua = String(req.headers['user-agent'] || '-').slice(0, 70);
     const jar = req.headers.cookie ? '有但没通过' : '完全没有';
-    log(`403 无会话 cookie: ${req.method} ${req.url}` +
-      `（Host=${host} UA=${ua} cookie=${jar}）`);
+    log(`403 无会话 cookie: ${req.method} `, req.url, `（Host=${host} UA=${ua} cookie=${jar}）`);
     const lang = pageLanguage(req, res);   // 要在 writeHead 之前（见上面 launcher 那段的说明）
     // 浏览器导航（Accept 带 text/html）给一页**能照着修**的说明；
     // 程序调用（/api、/__routes 之类）照旧回纯文本，免得把 JSON 客户端带偏。
@@ -5328,12 +5346,12 @@ function handleRequestInner(req, res, proofDeadline) {
           } catch (err) { log(`等待证明后重入失败: ${err.message}`); }
         }, PROOF_WAIT_STEP_MS);
         if (waited >= PROOF_WAIT_STEP_MS * 3 && !proofDeadline) {
-          log(`未通过挑战应答：${req.method} ${u.pathname} 先等着（最多 ${capMs} ms` +
+          log(`未通过挑战应答：${req.method} `, u.pathname, ` 先等着（最多 ${capMs} ms` +
             `${proving ? '，它正在证明' : ''}）——设备「${dev.device.label}」`);
         }
         return;
       }
-      log(`403 未通过挑战应答: ${req.method} ${u.pathname}` +
+      log(`403 未通过挑战应答: ${req.method} `, u.pathname,
         `（设备「${dev.device.label}」——${inBoot ? `等了 ${capMs} ms 也没等到证明` :
           '不在开页面的窗口里，直接拒（陈旧页面挂着只会更卡）'}；` +
         `该设备只拿到页面/脚本，内容一律不发）`);
@@ -5350,7 +5368,7 @@ function handleRequestInner(req, res, proofDeadline) {
   if (!dev.ok) {
     // 那句话里没有一个字进日志（日志照旧只记 reason 代号），所以它只影响使用者
     // 看到的那一页 —— 按请求头出语言，见 deviceErrorPage。
-    log(`403 设备校验失败(${dev.reason}): ${req.method} ${req.url}`);
+    log(`403 设备校验失败(${dev.reason}): ${req.method} `, req.url);
     const lang = pageLanguage(req, res);   // 要在 writeHead 之前（见 launcher 那段的说明）
     res.writeHead(403, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(deviceErrorPage(req, lang, dev.reason));
@@ -6058,7 +6076,7 @@ function handleUpgrade(req, socket, head, runtimeChecked = false) {
   });
 
   upstream.on('error', (err) => {
-    log(`WS 上游错误 ${req.url}: ${err.message}`);
+    log('WS 上游错误 ', req.url, `: ${err.message}`);
     // DSH 没开时实时通道也会连不上，同样顺手把它拉起来
     if (err.code === 'ECONNREFUSED') {
       ensureDshRunning().then((ok) => {
@@ -6479,7 +6497,7 @@ refresh();
     // 端口抢到了才写配对码文件（理由见 writePairCodeFile 的注释）
     writePairCodeFile();
     const activePairCode = currentPairCode();
-    log(`中间层已启动: :${PORT} -> 127.0.0.1:${TARGET_PORT}  (Host 头固定 ${INTERNAL_HOST})  配对码 ${activePairCode || '不可用'}`);
+    log(`中间层已启动: :${PORT} -> 127.0.0.1:${TARGET_PORT}  (Host 头固定 ${INTERNAL_HOST})  配对码${activePairCode ? '可用' : '不可用'}`);
     startHttpsIfEnabled();
     // DSH 重启会换端口，看门狗负责悄悄跟上，使用者不该感觉到
     startDshWatchdog();

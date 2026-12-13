@@ -214,6 +214,10 @@ window.__ModuleLoader__.load({
         "zh": "无法访问剪贴板。私密链接已选中，请手动复制。",
         "es": "No se puede acceder al portapapeles. El enlace privado está seleccionado; cópialo manualmente."
       },
+      "Clipboard access is unavailable. Choose Show connection to scan or copy the private link manually.": {
+        "zh": "无法访问剪贴板。请点「显示连接」，然后扫码或手动复制私密链接。",
+        "es": "No hay acceso al portapapeles. Elige Mostrar conexión para escanear o copiar el enlace privado manualmente."
+      },
       "No verified local controls address is available. Use Start bridge and check the prerequisites below.": {
         "zh": "暂无经过验证的本地控制面板地址。请点击“启动桥接”，并检查下方的运行要求。",
         "es": "No hay una dirección verificada de los controles locales. Pulsa «Iniciar puente» y revisa los requisitos que aparecen abajo."
@@ -830,9 +834,9 @@ window.__ModuleLoader__.load({
         else { refresh(); schedule(); }
       };
       const leave = () => { invalidate(); clearAuthorization(); diagnosticsEpoch++; for (const abort of controllers) abort.abort(); };
-      async function reveal() {
+      async function reveal(copyLink) {
         expireIfNeeded();
-        if (!state.local || state.busy || !state.status || ['starting', 'stopping'].includes(state.status.operation && state.status.operation.phase) || state.status.state !== 'running' || !state.status.connection || state.status.connection.available !== true || state.status.connection.encrypted !== true) return;
+        if (!state.local || !state.controlsReady || state.busy || !state.status || ['starting', 'stopping'].includes(state.status.operation && state.status.operation.phase) || state.status.state !== 'running' || !state.status.connection || state.status.connection.available !== true || state.status.connection.encrypted !== true) return;
         invalidate(); const token = generation, expected = identity(state.status.gateway);
         emit({ busy: 'connection', error: '', note: '' });
         try {
@@ -844,6 +848,16 @@ window.__ModuleLoader__.load({
           if (transportChanged({ host, mode: result.mode }, state.status.connection)) throw Object.assign(new Error('transport'), { code: 'connection-unavailable' });
           if (result.expiresAt && (!Number.isFinite(Date.parse(result.expiresAt)) || Date.parse(result.expiresAt) <= now())) throw Object.assign(new Error('expired'), { code: 'connection-unavailable' });
           const expiresAt = new Date(Math.min(result.expiresAt ? Date.parse(result.expiresAt) : now() + 120000, now() + 120000)).toISOString();
+          if (Date.parse(expiresAt) <= now()) throw Object.assign(new Error('expired'), { code: 'connection-unavailable' });
+          if (typeof copyLink === 'function') {
+            try {
+              await copyLink(url);
+              if (!disposed && token === generation && !env.document.hidden) emit({ note: 'Private link copied. Share it only with someone you trust.' });
+            } catch (_) {
+              if (!disposed && token === generation && !env.document.hidden) emit({ note: 'Clipboard access is unavailable. Choose Show connection to scan or copy the private link manually.' });
+            }
+            return;
+          }
           let matrix = null; try { matrix = qrMatrix(url); } catch (_) { /* Copy remains available for unusually long links. */ }
           if (Date.parse(expiresAt) <= now()) throw Object.assign(new Error('expired'), { code: 'connection-unavailable' });
           emit({ connection: { url, matrix, expiresAt, host, mode: result.mode }, note: '' }); armExpiry(expiresAt);
@@ -929,12 +943,16 @@ window.__ModuleLoader__.load({
       const desktop = status && status.gateway && consoleUrl(status.gateway.consoleUrl);
       const phase = state.busy === 'start' || operationPhase === 'starting' ? 'Starting…' : state.busy === 'stop' || operationPhase === 'stopping' ? 'Stopping…' : state.loading && !status ? 'Checking…' : status ? ({ running: 'Running', stopped: 'Stopped', unconfigured: 'Setup needed', unavailable: 'Unavailable' }[status.state]) : 'Not connected';
       const button = (label, handler, disabled, cls = '') => h('button', { type: 'button', className: cls, onClick: handler, disabled }, label);
+      async function writeClipboard(url) {
+        const clipboard = window.navigator.clipboard;
+        if (!clipboard || typeof clipboard.writeText !== 'function') throw new Error('clipboard-unavailable');
+        await clipboard.writeText(url);
+      }
       async function copy() {
         const current = controller.getState().connection;
         if (!current) return;
         try {
-          if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('clipboard-unavailable');
-          await navigator.clipboard.writeText(current.url);
+          await writeClipboard(current.url);
           if (controller.getState().connection === current) controller.setNote('Private link copied. Share it only with someone you trust.');
         } catch (_) {
           if (controller.getState().connection !== current) return;
@@ -981,7 +999,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'pb-card' },
           h('h3', null, 'Connect your phone'), h('p', { className: 'pb-hint' }, 'Open the secure link in your phone browser. Connection details stay hidden until you ask to see them.'),
           running && !secure && h('p', { className: 'pb-hint' }, 'The secure phone entrance is not ready. Keep the bridge running, then refresh or run diagnostics.'),
-          h('div', { className: 'pb-actions' }, state.connection ? button('Hide connection', () => controller.hide(), false) : button(state.busy === 'connection' ? 'Preparing connection…' : 'Show connection', () => controller.reveal(), !state.local || !state.controlsReady || busy || operationPending || !running || !secure, 'pb-primary')),
+          h('div', { className: 'pb-actions' },
+            state.connection ? button('Hide connection', () => controller.hide(), false) : button(state.busy === 'connection' ? 'Preparing connection…' : 'Copy private link', () => controller.reveal(writeClipboard), !state.local || !state.controlsReady || busy || operationPending || !running || !secure, 'pb-primary'),
+            !state.connection && button('Show connection', () => controller.reveal(), !state.local || !state.controlsReady || busy || operationPending || !running || !secure)),
           state.connection && h('div', { className: 'pb-pairing' },
             state.connection.matrix ? h(Qr, { matrix: state.connection.matrix, label: translate('Private phone connection QR code', language) }) : h('p', { className: 'pb-muted' }, 'This link is too long for the local QR code. Copy the private link instead.'),
             h('div', null, h('h3', null, 'Scan with your phone camera'), h('p', { className: 'pb-hint' }, 'This QR code contains a private access link. Anyone with the link can connect. Keep it out of screenshots and public posts.'),

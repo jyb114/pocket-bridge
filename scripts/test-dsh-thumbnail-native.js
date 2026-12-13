@@ -43,7 +43,7 @@ let diagnostic = '';
   assert.equal(result.type, 'image/jpeg'); assert.equal(image.type, 'image/jpeg');
   assert(image.width <= 960 && image.height <= 960); assert(result.data.length <= MAX_THUMBNAIL_BYTES);
   assert(result.data.length < png.length);
-  assert.deepEqual(concurrent.data,result.data); assert.equal(peak,1); assert.equal(children,2);
+  assert.deepEqual(concurrent.data,result.data); assert.equal(peak,1); assert.equal(children,1);
   const repeat = await render({ data: png, type: 'image/png' }); assert.deepEqual(repeat.data, result.data);
   console.log(JSON.stringify({ pass: true, nativeSystemDrawing: true, source: { bytes: png.length, width: 1600, height: 1000 },
     thumbnail: { bytes: result.data.length, width: image.width, height: image.height, mediaType: result.type }, elapsedMs: Date.now() - started,

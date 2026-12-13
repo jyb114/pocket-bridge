@@ -10,6 +10,12 @@ Pocket Bridge is independent and unofficial. It is not affiliated with or endors
 
 Other community phone clients and plugins exist, including [DSH Mobile Remote](https://github.com/april-jk/dsh-mobile-plugin), [dsh-mobile](https://github.com/saya-ch/dsh-mobile), and [dsh-Remote](https://github.com/Blank-not-black/dsh-Remote). Pocket Bridge focuses on a small browser interface, a Windows installer, bounded thumbnail-first image viewing, protected content transport and exact-version compatibility reporting. Its optional plugin reuses an identified gateway and exposes actionable local diagnostics. Consult each project's own platform, protocol and security requirements before choosing it.
 
+## Preview 22
+
+Copy your private connection link from DSH Settings and open it on your phone. Keep the computer awake and DSH running. This release sends a smaller conversation list and lets you keep typing while a backup address reminder is visible.
+
+The public package supports Quick Tunnels and existing local connection options. The hosted fixed address is a separate, free, limited test for enrolled computers. Installing this package does not enroll a computer or provide access to the test operator’s server.
+
 ## What it does
 
 - Browse projects on the computer, add an existing directory, and create conversations.
@@ -54,7 +60,9 @@ Phone content requires browser WebCrypto in a secure context. Use the HTTPS tunn
 
 ## Optional DSH plugin
 
-The plugin adds **Pocket Bridge** to DSH Settings, with explicit gateway start and pause, private QR pairing, and connection diagnostics. It uses the existing lightweight phone interface. A running local listener, an available encrypted connection, and successful phone delivery are reported separately.
+On the computer, open **DSH Settings → Pocket Bridge**. If the bridge is stopped, click **Start bridge**. When the encrypted connection is ready, click **Copy private link** and open it in your phone's browser. To scan instead, click **Show connection** for a locally generated QR code. Keep the link and QR code private.
+
+The standard download supports temporary internet tunnel addresses. The fixed-address server is a separate free pilot for enrolled computers. Public enrollment and a service availability guarantee are not available.
 
 Install the tested `.tgz` from a release through the appropriate DSH plugin manager. The plugin requires a genuine Node.js 24+ runtime; internet tunnels require cloudflared separately. The Windows installer includes both. The plugin retains gateway data outside the replaceable package and does not close DSH when phone access is paused. See the [plugin guide and exact acceptance scope](docs/DSH-PLUGIN.md).
 

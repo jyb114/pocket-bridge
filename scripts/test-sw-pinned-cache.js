@@ -23,6 +23,15 @@ function gate() {
   return { ready, release, async pause() { entered(); await wait; } };
 }
 
+async function within(promise) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('The worker stopped making progress')), 2000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
 function fixture() {
   const handlers = {}, stores = new Map(), network = new Map(), calls = [], notices = [];
   const hooks = { match: null, remove: null, digest: null, fetch: null, put: null };
@@ -266,7 +275,8 @@ async function warm(body = 'old-ui') {
   });
 
   const required = ['/e2ee.js', '/i18n.js', '/dsh-lite-lang.js', '/dsh-lite-pin.js', '/dsh-lite-adapter.js',
-    '/dsh-lite-legacy.js', '/dsh-lite-router.js', UI, '/dsh-backup-prepare.js', '/dsh-lite-switch.js'];
+    '/dsh-lite-legacy.js', '/dsh-lite-router.js', UI, '/dsh-backup-prepare.js', '/dsh-lite-switch.js',
+    '/dsh-artifact-links.js', '/dsh-image-view.js'];
   function prepareStage(f, prefix) {
     const files = Object.fromEntries(required.map(p => [p, sha(prefix + p)]));
     for (const p of required) f.network.set(p, { body: prefix + p });
@@ -276,23 +286,66 @@ async function warm(body = 'old-ui') {
     const f = await warm(), paused = gate(), manifest = prepareStage(f, 'new:'); let first = true;
     f.hooks.fetch = async pathname => { if (pathname === required[0] && first) { first = false; await paused.pause(); } };
     const update = f.message({ type: 'dsh-repin-code-verified', requestId: 'old-stage', manifest });
-    await paused.ready; f.network.set('/k/new', { status: 302, headers: { 'x-dsh-access-key-epoch': 'epoch-b' } });
-    await f.get('/k/new'); paused.release();
-    assert.equal((await update)[0].ok, false); assert.equal(await f.pinValue(), null);
+    try {
+      await within(paused.ready);
+      f.network.set('/k/new', { status: 302, headers: { 'x-dsh-access-key-epoch': 'epoch-b' } });
+      await f.get('/k/new');
+    } finally { paused.release(); }
+    assert.equal((await within(update))[0].ok, false); assert.equal(await f.pinValue(), null);
   });
   await test('a slow earlier repin cannot overwrite a newer completed repin', async () => {
-    const f = await warm(), paused = gate(), manifest = prepareStage(f, 'new:'); let first = true;
-    f.hooks.fetch = async pathname => { if (pathname === required[0] && first) { first = false; await paused.pause(); } };
-    const slow = f.message({ type: 'dsh-repin-code-verified', requestId: 'slow', manifest }); await paused.ready;
-    assert.equal((await f.message({ type: 'dsh-repin-code-verified', requestId: 'fast', manifest }))[0].ok, true);
-    const accepted = await f.pinValue(); paused.release(); assert.equal((await slow)[0].ok, false);
+    const f = await warm(), paused = gate(), manifest = prepareStage(f, 'new:');
+    let first = true, active = 0, peak = 0;
+    f.hooks.fetch = async pathname => {
+      peak = Math.max(peak, ++active);
+      try {
+        if (pathname === required[0] && first) { first = false; await paused.pause(); }
+        await new Promise(resolve => setTimeout(resolve, 12));
+      } finally { active--; }
+    };
+    const slow = f.message({ type: 'dsh-repin-code-verified', requestId: 'slow', manifest }); await within(paused.ready);
+    let fast, accepted;
+    try {
+      fast = await within(f.message({ type: 'dsh-repin-code-verified', requestId: 'fast', manifest }));
+      accepted = await f.pinValue();
+    } finally { paused.release(); }
+    assert.equal((await within(slow))[0].ok, false);
+    assert.equal(fast[0].ok, true);
+    assert.equal(peak, 3, 'concurrent updates share three reads');
+    assert.equal(active, 0);
     assert.deepEqual(await f.pinValue(), accepted);
   });
-  await test('repin refuses an unknown or private entry without caching it', async () => {
+  await test('repin validates the entire allowlist before reading any asset', async () => {
     const f = await warm(), manifest = prepareStage(f, 'new:'); manifest.files['/unknown.js'] = sha('private');
     const result = await f.message({ type: 'dsh-repin-code-verified', requestId: 'unknown', manifest });
-    assert.equal(result[0].ok, false); assert.equal(f.calls.some(x => x.pathname === '/unknown.js'), false);
+    assert.equal(result[0].ok, false); assert.equal(f.calls.length, 0);
+    assert.deepEqual(await f.pinValue(), { files: { [UI]: sha('old-ui') } });
     assert.equal(f.stores.get(BODY).has(hashKey('/unknown.js', 'private')), false);
+  });
+  await test('staging stops after a failed read and drains every in-flight read before replying', async () => {
+    const f = await warm(), manifest = prepareStage(f, 'new:');
+    const held = required.slice(0, 3).map(() => gate());
+    f.network.set(required[1], { status: 503 });
+    f.hooks.fetch = pathname => held[required.indexOf(pathname)]?.pause();
+    let settled = false;
+    const update = f.message({ type: 'dsh-repin-code-verified', requestId: 'read-failed', manifest })
+      .then(replies => { settled = true; return replies; });
+    try {
+      await within(Promise.all(held.map(x => x.ready)));
+      held[1].release();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(settled, false);
+      held[0].release();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(settled, false);
+      assert.deepEqual(f.calls.map(call => call.pathname), required.slice(0, 3));
+      assert.ok(f.calls.every(call => call.options.redirect === 'error' && call.options.cache === 'no-store'));
+      assert.equal(f.stores.get(BODY).size, 1);
+      assert.deepEqual(await f.pinValue(), { files: { [UI]: sha('old-ui') } });
+    } finally { held.forEach(x => x.release()); }
+    assert.equal((await within(update))[0].ok, false);
+    assert.equal(f.calls.length, 3);
+    assert.equal(await (await f.get(UI)).text(), 'old-ui');
   });
   await test('a failed pin commit leaves the old verified version intact', async () => {
     const f = await warm(), manifest = prepareStage(f, 'new:');

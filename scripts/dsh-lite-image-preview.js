@@ -235,6 +235,11 @@ function createThumbnailRenderer(options = {}) {
     try {
       if (signal?.aborted) throw fault(499, 'image-preview-aborted');
       if (Date.now() >= deadline) throw fault(504, 'image-thumbnail-timeout');
+      // A request ahead of us may just have rendered the same bytes.
+      const completed = cache.get(key);
+      if (completed && now() - completed.at <= 5 * 60 * 1000) {
+        return { data: Buffer.from(completed.data), type: 'image/jpeg' };
+      }
       const data = await new Promise((resolve, reject) => {
         let child, settled = false, total = 0; const chunks = [];
         const finish = (error, value) => { if (settled) return; settled = true; clearTimeout(timer); signal?.removeEventListener('abort', abort); if (error) { try { child?.kill(); } catch {} reject(error); } else resolve(value); };
@@ -252,7 +257,12 @@ function createThumbnailRenderer(options = {}) {
           child.once('error', () => { release(); finish(fault(501, 'image-thumbnail-unavailable')); });
           child.stdout.on('data', chunk => { total += chunk.length; if (total > MAX_THUMBNAIL_BYTES) finish(fault(413, 'image-thumbnail-too-large')); else chunks.push(Buffer.from(chunk)); });
           child.stderr.resume(); child.stdin.on('error', () => {});
-          child.once('close', code => { release(); code === 0 && total > 0 ? finish(null, Buffer.concat(chunks)) : finish(fault(422, 'image-thumbnail-failed')); });
+          child.once('close', code => {
+            // Queue result validation and caching before waking the next waiter.
+            if (code === 0 && total > 0) finish(null, Buffer.concat(chunks));
+            else finish(fault(422, 'image-thumbnail-failed'));
+            release();
+          });
           child.stdin.end(image.data);
         } catch { finish(fault(501, 'image-thumbnail-unavailable')); }
       });

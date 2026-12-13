@@ -645,7 +645,10 @@ function fallbackCopy(text, done) {
   var ta = document.createElement('textarea');
   ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
   document.body.appendChild(ta); ta.select();
-  try { document.execCommand('copy'); done(); } catch (e) { toast(t('复制失败，请手动选中')); }
+  try {
+    if (document.execCommand('copy')) done();
+    else toast(t('复制失败，请手动选中'));
+  } catch (e) { toast(t('复制失败，请手动选中')); }
   document.body.removeChild(ta);
 }
 

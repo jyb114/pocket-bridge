@@ -23,7 +23,6 @@
   <script src="/dsh-lite-update.js" defer></script>
   <script src="/dsh-lite-pin.js" defer></script>
   <script src="/dsh-lite-adapter.js" defer></script>
-  <script src="/dsh-lite-legacy.js" defer></script>
   <script src="/dsh-lite-router.js" defer></script>
   <script src="/dsh-backup-prepare.js" defer></script>
   <script src="/dsh-artifact-links.js" defer></script>
@@ -73,6 +72,10 @@
       </aside>
 
       <main class="chat" id="chat">
+        <div class="backup-entry-reminder" id="backup-entry-reminder" hidden>
+          <button id="backup-entry-open" type="button" data-i18n="查看备用地址">查看备用地址</button>
+          <button id="backup-entry-dismiss" type="button" aria-label="关闭提醒" data-i18n-aria="关闭提醒">×</button>
+        </div>
         <div id="error-banner" class="error-banner" role="alert" hidden><span id="error-text"></span><button id="error-retry" type="button" data-i18n="重试">重试</button></div>
         <header class="chat-title"><div class="chat-heading"><h1 id="session-title">选择一个对话</h1><span id="project-name"></span></div><div class="chat-actions"><button id="crypto-chip" class="crypto-chip" type="button" hidden></button><button id="files-open" class="classic-link" type="button" data-i18n="文件" disabled>文件</button><button id="stop-session" class="stop-button" type="button" hidden>停止</button><a id="classic-view" class="classic-link" hidden title="打开原版界面" data-i18n="原版界面" data-i18n-title="打开原版界面">原版界面</a></div></header>
         <nav class="chat-tabs" aria-label="对话视图" data-i18n-aria="对话视图"><button id="tab-conversation" class="chat-tab" type="button" data-i18n="对话" aria-current="page">对话</button><button id="tab-activity" class="chat-tab" type="button" data-i18n="轨迹">轨迹</button></nav>

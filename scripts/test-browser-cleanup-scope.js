@@ -30,7 +30,11 @@ function fixture(failWs = false, failProcess = false) {
 }
 for (const [failWs, failProcess] of [[false, false], [true, false], [false, true], [true, true]]) {
   const f = fixture(failWs, failProcess), owned = f.browser('first'), untouched = f.browser('other');
+  let pageClosed = 0;
+  owned.ownedPages = new Set([{ ws: { close() { pageClosed++; } } }]);
   owned.kill();
+  assert.equal(pageClosed, 1);
+  assert.equal(owned.ownedPages.size, 0);
   assert.deepEqual(f.closed, ['first']); assert.deepEqual(f.killed, ['first']);
   assert.equal(f.external.length, 0, 'cleanup must never enumerate, taskkill or signal a global pattern');
   assert.equal(f.scheduled.length, 1); assert.equal(f.scheduled[0].ms, 1500);

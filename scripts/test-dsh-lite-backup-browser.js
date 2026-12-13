@@ -72,10 +72,17 @@ async function run() {
       while (Date.now() < end) { if (await page.eval(expression)) return; await sleep(30); }
       throw Error('Timed out: ' + expression);
     }
+    async function openReminder() {
+      await until(`document.getElementById('backup-entry-reminder')?.hidden === false`);
+      assert.equal(await page.eval(`document.getElementById('app').inert`), false);
+      assert.equal(await page.eval(`!!document.getElementById('dsh-lite-backup-dialog')`), false);
+      await page.eval(`document.getElementById('backup-entry-open').click()`);
+      await until(`document.getElementById('dsh-lite-backup-dialog')`);
+    }
     await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
     await page.goto(base + '/app', 300);
     await until(`document.getElementById('dsh-lite-backup-settings')`);
-    await until(`document.getElementById('dsh-lite-backup-dialog')`);
+    await openReminder();
     assert.equal(await page.eval(`performance.getEntriesByType('navigation')[0].type`), 'navigate');
     await until(`document.getElementById('dsh-lite-backup-copy') && !document.getElementById('dsh-lite-backup-copy').disabled`);
     assert.equal(await page.eval(`document.getElementById('app').inert`), true);
@@ -83,6 +90,7 @@ async function run() {
     await until(`!document.getElementById('dsh-lite-backup-dialog')`);
     assert.equal(await page.eval(`document.activeElement.id`), 'rail-settings', 'Escape returns focus to an available control');
     await page.send('Page.reload');
+    await openReminder();
     await until(`document.getElementById('dsh-lite-backup-copy') && !document.getElementById('dsh-lite-backup-copy').disabled`);
     assert.equal(await page.eval(`performance.getEntriesByType('navigation')[0].type`), 'reload');
     assert.equal(await page.eval(`document.getElementById('dsh-lite-backup-dialog').getAttribute('role')`), 'dialog');
@@ -117,6 +125,7 @@ async function run() {
     await until(`document.getElementById('crypto-chip')`); await sleep(200);
     assert.equal(await page.eval(`window.__backupReads`), 0, 'reload waits for actual E2EE proof');
     await page.eval(`window.__proofReady=true;document.dispatchEvent(new Event('visibilitychange'))`);
+    await openReminder();
     await until(`document.getElementById('dsh-lite-backup-copy') && !document.getElementById('dsh-lite-backup-copy').disabled`);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await page.goto(base + '/other', 100);
@@ -124,6 +133,7 @@ async function run() {
     await until(`location.pathname === '/app' && document.getElementById('dsh-lite-backup-settings')`);
     await sleep(250); assert.equal(await page.eval(`!!document.getElementById('dsh-lite-backup-dialog')`), false, 'real browser back navigation does not prompt');
     await page.goto(base + '/app?backup=1', 200);
+    await openReminder();
     await until(`document.getElementById('dsh-lite-backup-address')?.value === 'https://fixture-primary.trycloudflare.com/dsh-lite'`);
     assert.equal(await page.eval(`document.getElementById('dsh-lite-backup-current').textContent.includes('fixture-backup')`), true);
     await page.eval(`window.__backup.primary.reachable=false;window.__backup.primary.origin=null;window.__backup.primary.url=null;document.getElementById('dsh-lite-backup-check').click()`);
@@ -144,6 +154,7 @@ async function run() {
     await page.eval(`__advanceBackup(20001)`); await sleep(100);
     assert.equal(await page.eval(`!!document.getElementById('dsh-lite-backup-dialog')`), false, 'same shown version is not repeated by polling');
     await page.goto(base + '/app', 200);
+    await openReminder();
     await until(`document.getElementById('dsh-lite-backup-address')?.value === 'https://fixture-backup.trycloudflare.com/dsh-lite'`);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await page.eval(`__backup.backup.origin='https://updated-backup.trycloudflare.com';__backup.backup.url=__backup.backup.origin+'/dsh-lite';__backup.backup.generation='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';__advanceBackup(20001)`);
@@ -170,7 +181,8 @@ async function run() {
       for (let visit = 1; visit <= every; visit++) {
         await page.send('Page.reload'); await until(`window.__dshLiteBackupDocumentState?.counted === true`);
         assert.equal(await page.eval(`JSON.parse(localStorage.getItem(${JSON.stringify(preferenceKey)})).count`), visit);
-        assert.equal(await page.eval(`!!document.getElementById('dsh-lite-backup-dialog')`), visit === every, 'actual reload frequency ' + every + ' visit ' + visit);
+        assert.equal(await page.eval(`!document.getElementById('backup-entry-reminder').hidden`), visit === every, 'actual reload frequency ' + every + ' visit ' + visit);
+        if (visit === every) await openReminder();
       }
     }
     await page.eval(`document.getElementById('dsh-lite-backup-reminder-frequency').value='0';document.getElementById('dsh-lite-backup-reminder-save').click()`);
@@ -178,6 +190,7 @@ async function run() {
     for (let visit = 0; visit < 2; visit++) {
       await page.send('Page.reload'); await until(`window.__dshLiteBackupDocumentState?.counted === true`);
       assert.equal(await page.eval(`!!document.getElementById('dsh-lite-backup-dialog')`), false, 'never remains quiet across reload');
+      assert.equal(await page.eval(`document.getElementById('backup-entry-reminder').hidden`), true);
     }
     await page.eval(`__backup.backup.generation='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';__advanceBackup(20001)`);
     await sleep(150); assert.equal(await page.eval(`!!document.getElementById('dsh-lite-backup-dialog')`), false, 'never also suppresses changed-address popup');
@@ -185,7 +198,7 @@ async function run() {
     assert.equal(await page.eval(`document.getElementById('dsh-lite-backup-reminder-frequency').value`), '0');
     await page.eval(`document.getElementById('dsh-lite-backup-reminder-frequency').value='1';document.getElementById('dsh-lite-backup-reminder-save').click()`);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
-    await page.send('Page.reload'); await until(`document.getElementById('dsh-lite-backup-dialog')`);
+    await page.send('Page.reload'); await openReminder();
     assert.equal(await page.eval(`document.documentElement.scrollWidth <= innerWidth`), true, 'frequency controls fit the 320px browser');
     assert.equal(page.exceptions.length, 0, 'browser reports no uncaught exception');
     console.log('Backup mobile browser fixture passed: initial/reload gating, actual 3/5/custom/never reload preferences, synthetic relative-origin recovery, auth wait, navigation/back/reconnect, focus trap/Escape, 320px layout, ZH/EN/ES, bare copying, denied clipboard and quiet monitoring.');

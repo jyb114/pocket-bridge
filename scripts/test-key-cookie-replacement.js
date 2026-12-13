@@ -129,6 +129,12 @@ async function exercise(mode) {
     assert.ok(authPair, 'authentication cookie not issued');
     const authName = authPair.slice(0, authPair.indexOf('='));
     const deviceName = responseCookies(clean).find(pair => /^dsh-gw-session-/.test(pair)).split('=')[0];
+    const pairCode = fs.readFileSync(path.join(base, 'logs', 'pair-code.txt'), 'utf8').trim();
+    const paired = await request(gatewayPort, '/pair?code=' + pairCode);
+    check(mode + ': explicit loopback PIN pairing issues a device for prompt receipts', () => {
+      assert.equal(paired.status, 200);
+      assert.ok(responseCookies(paired).some(pair => pair.startsWith(deviceName + '=') && pair.length > deviceName.length + 10));
+    });
     const legacyAuthName = authName.replace(/-[a-f0-9]{16}$/, '');
     const legacyAuthPair = legacyAuthName + authPair.slice(authPair.indexOf('='));
     if (mode === 'dsh-cookie') assert.match(authName, /^dsh-auth-/);

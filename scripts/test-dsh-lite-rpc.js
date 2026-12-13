@@ -174,6 +174,19 @@ async function encryptedScreenHttp(test) {
     }
   });
 
+  await check('Lite sidebar omits bulky projections without altering cursor, models, plan, or other modes', async () => {
+    const values={ title:'Project title', agentPreset:'code', sessionListMetadata:{blank:false},
+      modelSelection:{next:{provider:'dsh',model:'test',reasoningEffort:'high'},lastUsed:null},
+      plan:{active:true,pending:false} };
+    const entry={sessionId:'first',blank:false,projections:{values:{...values,tools:'private'.repeat(20000)}}};
+    for(const compactSessionList of [false,true]) {
+      const handler=createDshLiteRpc({compactSessionList,callUpstream: async call=>({statusCode:200,body:JSON.stringify({
+        type:'client-response',rpcId:JSON.parse(call.body).rpcId,result:{ok:true,value:{items:[entry],nextCursor:'next'}}})})});
+      const r=await invoke(handler,{method:'session/list',request:{}});
+      assert.equal(r.status,200);
+      assert.deepEqual(r.body.result.value,{items:compactSessionList?[{sessionId:'first',blank:false,projections:{values}}]:[entry],nextCursor:'next'});
+    }
+  });
   await check('bounded history page uses the official read-only request shape', async () => {
     const request = { address: { kind: 'session', sessionId: 's-1' }, throughSeq: 100,
       beforeSeq: 50, maxMessages: 20, turnWindow: { minMessages: 10, minTurns: 1 } };
