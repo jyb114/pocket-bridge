@@ -450,7 +450,15 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'pwa', 'dsh-lite-a
   assert.equal(instances.length, beforeNetwork + 2, 'online replaces a pending retry once');
   await new Promise(resolve => setTimeout(resolve, 650));
   assert.equal(instances.length, beforeNetwork + 2, 'old timer cannot create a second socket');
+  const beforeCache = instances.length;
+  network('pagehide');
+  const restore = () => docListeners.pageshow.slice().forEach(fn => fn({ type: 'pageshow', persisted: true }));
+  restore();
+  restore();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(instances.length, beforeCache + 1, 'a restored browser snapshot opens one read stream');
   api.disconnect();
+  assert.equal(docListeners.pagehide.length + docListeners.pageshow.length, 0);
   assert.equal(docListeners.online.length + docListeners.offline.length, 0);
   console.log('DSH lite adapter: compact stream, history, reconnect, files and interactions passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

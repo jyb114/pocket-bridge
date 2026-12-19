@@ -113,7 +113,11 @@ function createBridgeController(options = {}, dependencies = {}) {
   }
   async function locate(install) {
     if (!install.identity) return null;
-    const preferred = [install.recorded.gateway?.port, install.config.gatewayPort].filter(portValid);
+    // The listener records its actual bound port before the launcher can
+    // announce status. A configured port may have been occupied at startup.
+    const bound = regular('logs/gateway-port.txt', 64, true)?.toString('utf8').trim();
+    const preferred = [...new Set([/^\d+$/.test(bound || '') ? Number(bound) : null,
+      install.recorded.gateway?.port, install.config.gatewayPort].filter(portValid))];
     const ports = [...new Set([...preferred, ...Array.from({ length: 20 }, (_, i) => 8080 + i)])];
     const probe = async port => {
       try {

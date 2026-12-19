@@ -290,10 +290,16 @@ const flush = () => new Promise((r) => setTimeout(r, 60));
     // 这句话以前是空的（prove.js 没有钥匙可用）。现在两个都在。
     ok('/go 页面里也有 e2ee.js（prove.js 没它等于没有）',
       go.status === 200 && go.body.indexOf('src="/e2ee.js"') > 0, `HTTP ${go.status}`);
-    const menu = await req({ path: `/k/${key}`, headers: { cookie } });
-    ok('选目标页也带上了两个脚本（新设备第一眼看到的就是它）',
-      menu.status === 200 && menu.body.indexOf('src="/prove.js"') > 0 && menu.body.indexOf('src="/e2ee.js"') > 0,
-      `HTTP ${menu.status}`);
+    // An external key entry serves the phone shell in place. A request to the
+    // local host can open the desktop UI instead, depending on installed DSH.
+    const phone = await req({ path: `/k/${key}`, headers: { host: 'phone-entry.invalid', 'user-agent': 'entry-test' } });
+    const proofIndex = phone.body.indexOf('src="/e2ee.js"');
+    const adapterIndex = phone.body.indexOf('src="/dsh-lite-adapter.js"');
+    const uiIndex = phone.body.indexOf('src="/dsh-lite-ui.js"');
+    ok('手机密钥入口直接返回应用，证明脚本在适配器和界面之前加载',
+      phone.status === 200 && !phone.headers.location && /id="app"/.test(phone.body) &&
+      proofIndex >= 0 && adapterIndex > proofIndex && uiIndex > adapterIndex,
+      `HTTP ${phone.status}, proof=${proofIndex}, adapter=${adapterIndex}, ui=${uiIndex}`);
     ok('DSH 加密与证明脚本在适配器之前（否则请求会先吃 403）',
       lite.body.indexOf('/e2ee.js') < lite.body.indexOf('/dsh-lite-adapter.js'));
     const script = await req({ path: '/prove.js', headers: { cookie } });

@@ -15,6 +15,7 @@ const { spawn, execFileSync } = require('child_process');
 const cfg = require('./config.js');
 
 const LOG_DIR = cfg.LOG_DIR;
+const QUICK_COOLDOWN_MS = 60 * 60 * 1000;
 const LOG_FILE = path.join(LOG_DIR, 'tunnel.log');
 
 /**
@@ -136,10 +137,33 @@ async function waitForUrl(logFile, timeoutMs, isAlive, admission) {
 
 // ── 各提供方 ──────────────────────────────────────────────────────────────────
 
+// Read only a small, unlinked diagnostic from this launch. Refuse ambiguous logs.
+function quickRateLimitUntil(file, earliest = 0, io = fs) {
+  let fd;
+  try {
+    const dir = io.lstatSync(path.dirname(file)), stat = io.lstatSync(file);
+    if (!dir.isDirectory() || dir.isSymbolicLink() || !stat.isFile() || stat.isSymbolicLink() ||
+        stat.nlink !== 1 || stat.size > 16384 || !Number.isFinite(stat.mtimeMs) || stat.mtimeMs < earliest ||
+        stat.mtimeMs > Date.now() + 5000) return null;
+    fd = io.openSync(file, 'r');
+    const held = io.fstatSync(fd);
+    if (!held.isFile() || held.nlink !== 1 || held.dev !== stat.dev || held.ino !== stat.ino || held.size !== stat.size || held.mtimeMs !== stat.mtimeMs) return null;
+    const buf = Buffer.alloc(16385);
+    if (io.readSync(fd, buf, 0, buf.length, 0) !== stat.size) return null;
+    const output = buf.toString('utf8', 0, stat.size).trim();
+    if (!/^quick tunnel provisioning failed with status 429: /.test(output.split(/\r?\n/).at(-1)) ||
+        /https:\/\/[-a-z0-9]+\.trycloudflare\.com/i.test(output)) return null;
+    return Math.floor(stat.mtimeMs) + QUICK_COOLDOWN_MS;
+  } catch { return null; }
+  finally { if (fd !== undefined) io.closeSync(fd); }
+}
+
 /** Cloudflare 快速隧道：不需要账号，代价是地址每次重启都变。 */
 async function startCloudflareQuick(exe, port, admission) {
   admission?.beforeMutation();
   const logFile = path.join(LOG_DIR, 'cloudflared.err.log');
+  const retryAt = quickRateLimitUntil(logFile);
+  if (retryAt > Date.now()) return { url: null, reason: 'quick-rate-limited', retryAt };
   try { fs.unlinkSync(logFile); } catch (err) { }
 
   admission?.beforeMutation();
@@ -148,7 +172,7 @@ async function startCloudflareQuick(exe, port, admission) {
     '--url', `http://127.0.0.1:${port}`,
     '--no-autoupdate'
   ], {
-    detached: true,
+    detached: true, windowsHide: true,
     stdio: ['ignore', fs.openSync(logFile, 'a'), fs.openSync(logFile, 'a')]
   });
   if (admission) { const ready = admission.observeSpawn(child, 'tunnel'); child.unref(); await ready; }
@@ -157,6 +181,8 @@ async function startCloudflareQuick(exe, port, admission) {
 
   const alive = () => { try { return process.kill(child.pid, 0); } catch (err) { return false; } };
   const { url, reason } = await waitForUrl(logFile, 60000, alive, admission);
+  const limited = !url && quickRateLimitUntil(logFile);
+  if (limited) return { url: null, pid: child.pid, reason: 'quick-rate-limited', retryAt: limited };
   return { url, pid: child.pid, reason, logFile };
 }
 
@@ -409,5 +435,5 @@ function stopTunnels() {
 
 module.exports = {
   listProviders, startTunnel, stopTunnels, extractPublicUrl, PROVIDERS, candidatesForMode, probeUrl,
-  ownTunnelPids, providerPolicy
+  ownTunnelPids, providerPolicy, quickRateLimitUntil, QUICK_COOLDOWN_MS, startCloudflareQuick
 };

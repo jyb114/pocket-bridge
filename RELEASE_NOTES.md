@@ -1,27 +1,28 @@
-# Pocket Bridge 1.0.0-preview.24
+# Pocket Bridge 1.0.0-preview.25
 
-On some phones, approving an update could leave the conversation stuck on a component error. The phone now gives the main script high priority without preloading the previous warning.
+## Phone conversations and images
 
-Refresh the existing phone page. If you just updated your own computer and the phone asks you to verify the change, approve the update once. Keep your pairing data. If the change was unexpected, check the computer first.
+- Returning to a suspended page restores the conversation without resending messages. If the connection stays down for over a minute, an open conversation keeps checking every 20 seconds while the page is visible and online.
+- Open **Files**, choose a PNG, JPEG, GIF or WebP image up to 8 MB, then use **Save** below the preview. The same workspace permissions apply.
+- After updating the computer, refresh the phone page and approve the update once if prompted. Keep your existing pairing data.
+
+## Connection recovery
+
+- Pocket Bridge checks that a new public link leads back to the current gateway before offering it or sending a notification. A delayed DNS answer can recover on the same address.
+- If Cloudflare refuses a new Quick Tunnel with HTTP 429, the bridge waits about an hour. Windows retries when it can confirm the original gateway and establish that the previous launch left no conflicting process. Other systems may require starting the launcher again.
+- The desktop console distinguishes DNS delays, rate limits and uncertain process ownership. If the backup passes its public check, the console offers a shortcut to it. The phone still needs its own authorization there.
+
+Keep the bridge running and keep your existing key. If both public links fail, use configured local HTTPS on the same Wi-Fi or wait for service to return. Both Quick Tunnels share one provider. Check the conversation before resending any interrupted instruction.
+
+## Starting from DSH
+
+The launcher checks the port the gateway actually opened, including custom ports and fallback ports. Pairing through the local test browser now lands on the phone interface. Keep using the private phone link on your phone.
 
 ## Getting started
 
 1. Install the Windows preview or add the verified plugin archive to your supported DSH installation. Keep DSH running on your computer.
 2. In the plugin, open DSH Settings and copy the private phone link once the gateway is ready. Open **Show connection** to use the QR code. The Windows app also provides a connection console.
 3. Open the link in your phone browser and follow the pairing instructions. Keep the link and pairing code private.
-
-## Phone updates
-
-- The browser loads the UI through a single deferred script. The update still requires code verification.
-- The gateway, pairing flow and encryption settings are unchanged.
-
-## Included from Preview 23
-
-- The phone reconnects when the network returns and checks stalled connections. Your draft stays in the composer. Reconnecting never resends a command.
-- A long queue or active goal can no longer push the send controls off a small screen. Dismiss the keyboard to see the queue and goal again.
-- Use the model and activity shortcuts in chat. On very narrow screens, open conversation settings for permissions.
-- Local DSH discovery overlaps independent checks. Large messages arriving in small pieces use fewer memory copies.
-- The first send to an existing conversation still requires review. The duplicate warning appears once.
 
 ## Scope and limitations
 

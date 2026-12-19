@@ -76,6 +76,22 @@ console.log('\n[2] 静态接线：三处钩子都在');
   ok('「去配对页」按钮会带上 #', /pairlink/.test(SRC) && /setAttribute\('href', '\/pair' \+ location\.hash\)/.test(SRC));
 }
 
+{
+  const render = vm.runInNewContext('(' + require('./page-source.js').extractFunction(SRC, 'enterPage') + ')', {
+    normLang: () => 'en', PAGE_TEXT: { en: { enter: { dsh: 'DSH' } } }, langSwitcher: () => ''
+  });
+  for (const [target, expected] of [['lite', '/dsh-lite'], [undefined, '/']]) {
+    const html = render({}, 'en', target);
+    const calls = [];
+    for (const code of inlineScripts(html)) runInline(code, {
+      sessionStorage: { getItem: () => '#k=fixture', removeItem() {} },
+      location: { hash: '', replace: value => calls.push(value) }
+    });
+    ok('Pairing preserves the key for ' + expected, html.includes("url=" + expected + "'") &&
+      calls.length === 1 && calls[0] === expected + '#k=fixture');
+  }
+}
+
 (async () => {
   if (STATIC_ONLY) {
     skip('真网关配对与页面脚本验证', '--static-only：不读取真实配对码或请求 8080');

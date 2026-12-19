@@ -1277,7 +1277,9 @@ function enterPage(req, lang, target) {
 
   const code = normLang(lang);
   const T = PAGE_TEXT[code];
-  const dest = '/';
+  // On loopback the bare root can open the upstream desktop web app.
+  // Keep phone pairing on the mobile UI. Remote and recovery URLs stay stable.
+  const dest = target === 'lite' ? '/dsh-lite' : '/';
   return "<!doctype html><meta charset='utf-8'>" +
     `<meta http-equiv='refresh' content='0;url=${dest}'>` +
     `<title>DSH</title>` +
@@ -2140,7 +2142,7 @@ setInterval(() => {
 /** 读隧道地址（启动器写在 status.json 里）。 */
 function currentTunnelUrl() {
   const st = readJsonFile(path.join(LOG_DIR, 'status.json'));
-  return (st && st.tunnel && st.tunnel.url) || null;
+  return st?.tunnel?.reachable === false ? null : st?.tunnel?.url || null;
 }
 
 /** 中间层是否在 IPv6 上监听 —— 决定公网 IPv6 那条路值不值得列出来。 */
@@ -3117,7 +3119,7 @@ async function buildConsoleStatus(lang) {
   // gateway boot, a failed repair, expiry, or an explicit policy change.
   const primaryOrigin = tunnelDisabled ? null : managedTunnels
     ? primary && primary.reachable === true && primary.url && primary.origin || null
-    : status.tunnel?.url || null;
+    : status.tunnel?.reachable === false ? null : status.tunnel?.url || null;
   const entries = { lan: [], wan: null, pairPage: null, pairCode: currentPairCode(), lanHttps: [], encrypted: !!e2eeSecret,
     lanDisabled: conf.enableLanAccess === false && !HTTPS_PORT, publicTunnelDisabled: tunnelDisabled,
     publicTunnelManaged: managedTunnels, publicTunnelVerified: managedTunnels && !!primaryOrigin, privateHttps: null };
@@ -3178,6 +3180,8 @@ async function buildConsoleStatus(lang) {
     tunnel: {
       disabled: tunnelDisabled,
       url: primaryOrigin,
+      issue: !tunnelDisabled && !managedTunnels && ['rate-limited', 'dns-pending', 'probe-failed'].includes(status.tunnel?.issue)
+        ? status.tunnel.issue : null,
       provider: tunnelProvider,
       // 「进程在不在」和「公网通不通」必须分开报给界面。
       //
@@ -5032,7 +5036,7 @@ function handleRequestInner(req, res, proofDeadline) {
         'set-cookie': cookies,
         'cache-control': 'no-store'
       });
-      res.end(enterPage(req, lang));
+      res.end(enterPage(req, lang, isLocalRequest(req) ? 'lite' : undefined));
       return;
     }
     pairRecordFailure(peer);
@@ -6504,6 +6508,7 @@ refresh();
     tunnelWatchdog = require('./tunnel-watchdog.js').createTunnelWatchdog({
       base: BASE,
       context: () => ({ config: cfg.loadConfig(), managed: tunnelState.readTunnelState(LOG_DIR) !== null,
+        singleStatus: readJsonFile(path.join(LOG_DIR, 'status.json')),
         phase: desktopLifecycle.status().phase,
         port: PORT, bootId: GATEWAY_BOOT_ID, instanceId: INSTANCE_ID, pid: process.pid }),
       onError: code => log(code)

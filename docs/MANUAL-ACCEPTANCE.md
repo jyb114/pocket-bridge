@@ -1,5 +1,12 @@
 # Manual acceptance
 
+## Preview 25
+
+- Delay DNS in an isolated test. Check that no unverified link is copied or announced. Restore DNS and confirm that the original process becomes reachable.
+- Simulate an early HTTP 429 with a controlled fixture. Check that a matching Windows launch waits for the cooldown. A different boot, another process or disabled public access must prevent automatic retry.
+- Open a paired test conversation in WebKit and Chromium. Type a draft, take the browser offline and reconnect. Verify the draft, history, encryption indicator and absence of a duplicate message.
+- Check the backup shortcut with both a verified and an unavailable backup. Confirm that no key rotation occurs during recovery.
+
 ## Preview 24
 
 On the same origin, pair a phone with an older build and open a test conversation. Upgrade the computer while keeping the browser data. Repeat with a second profile that has reloaded the older build once. Test both WebKit and Chromium.

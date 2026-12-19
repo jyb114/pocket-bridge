@@ -52,7 +52,93 @@ function fixture() {
     clean: () => fs.rmSync(directory, { recursive: true, force: true }) };
 }
 
+function simulateEarlyExit(f, role, output, unconfirmed) {
+  const data = f.read(), slot = data.slots[role];
+  f.state.processes.delete(slot.proof.pid);
+  fs.writeFileSync(slot.proof.logFile.replace(/\.log$/, '.output.log'), output);
+  Object.assign(slot, {
+    phase: unconfirmed ? 'blocked' : 'unavailable', spawnUnconfirmed: unconfirmed,
+    code: unconfirmed ? 'tunnel-child-unconfirmed' : null,
+    proof: null, origin: null, reachable: false, checkedAt: null
+  });
+  api.writeTunnelState(f.options.logDir, data);
+  f.state.calls = [];
+  return slot.startedAt;
+}
+
 (async () => {
+  const limited = 'quick tunnel provisioning failed with status 429: error code: 1015';
+  await check('confirmed early 429 exit is held through the cooldown then retried once', async () => {
+    const f = fixture();
+    try {
+      await f.cycle();
+      const start = simulateEarlyExit(f, 'backup', limited, false);
+      f.state.time = start + 300001;
+      const waiting = await f.cycle();
+      assert.equal(waiting.public.backup.issue, 'rate-limited');
+      assert.equal(f.read().slots.backup.retryAt, start + 3600000);
+      assert(!f.state.calls.includes('spawn'));
+      f.state.time = start + 3600010;
+      const recovered = await f.cycle();
+      assert.equal(f.state.calls.filter(v => v === 'spawn').length, 1);
+      assert.equal(recovered.public.backup.issue, null);
+      assert.equal(f.read().slots.backup.phase, 'ready');
+    } finally { f.clean(); }
+  });
+  await check('slow DNS retains the original child without publishing prematurely', async () => {
+    const f = fixture();
+    try {
+      const healthy = f.dependencies.probe;
+      f.dependencies.probe = async () => ({ ok: false, status: 0, error: 'getaddrinfo ENOTFOUND pending' });
+      for (let i = 0; i < 4; i++) {
+        const result = await f.cycle();
+        assert.equal(result.public.primary.url, null);
+        assert.equal(result.public.primary.issue, 'dns-pending');
+        f.state.time += 60010;
+      }
+      const old = f.read();
+      assert.equal(f.state.calls.filter(x => x === 'spawn').length, 2);
+      f.dependencies.probe = healthy;
+      const final = await f.cycle();
+      assert(final.public.primary.reachable && final.public.backup.reachable);
+      assert.equal(f.read().slots.primary.proof.pid, old.slots.primary.proof.pid);
+    } finally { f.clean(); }
+  });
+  await check('persistent DNS failure eventually repairs both slots with bounded backoff', async () => {
+    const f = fixture();
+    try {
+      f.dependencies.probe = async () => ({ ok: false, status: 0, error: 'getaddrinfo EAI_AGAIN pending' });
+      await f.cycle();
+      for (let round = 0; round < 2; round++) {
+        for (let i = 0; i < 6; i++) {
+          f.state.time += 60010;
+          await f.cycle();
+        }
+        for (const role of api.ROLES) assert.equal(f.read().slots[role].rebuilds, 2);
+      }
+    } finally { f.clean(); }
+  });
+  for (const scenario of ['cooldown', 'unrelated', 'clean', 'advertised', 'contested']) {
+    await check('unconfirmed child with startup log, ' + scenario, async () => {
+      const f = fixture();
+      try {
+        await f.cycle();
+        const output = scenario === 'advertised' ? 'https://one.trycloudflare.com\n' + limited :
+          scenario === 'unrelated' ? 'network error' : limited;
+        const start = simulateEarlyExit(f, 'primary', output, true);
+        f.state.time = start + (scenario === 'cooldown' ? 3599999 : 3600001);
+        if (scenario === 'contested') {
+          f.state.processes.set(888, { pid: 888, birth: 'other' });
+          await assert.rejects(f.cycle(), /extra-process/);
+        } else {
+          const result = await f.cycle();
+          if (scenario === 'cooldown') assert.equal(result.public.primary.issue, 'rate-limited');
+        }
+        assert.equal(f.state.calls.includes('spawn'), scenario === 'clean');
+        assert(!f.state.calls.some(x => x.startsWith('stop:')));
+      } finally { f.clean(); }
+    });
+  }
   await check('default opt-in and supported policies are explicit', () => {
     assert.equal(api.backupPolicy({}, 'win32').enabled, false);
     for (const provider of ['none', 'ngrok', 'cloudflare-named', 'typo']) {
@@ -328,6 +414,142 @@ function fixture() {
     children[0].emit('close', 0); current.config.tunnelProvider = 'none'; assert.equal(watcher.request(), false);
     current.config.tunnelProvider = 'cloudflare-named'; assert.equal(watcher.request(), false);
     assert.equal(children.length, 1); watcher.stop();
+  });
+  await check('single Quick reprobe is bound to this gateway and never requests replacement', () => {
+    const origin = 'https://pending.trycloudflare.com';
+    const status = { instanceId: INSTANCE, gateway: { port: 8081, bootId: BOOT, running: true },
+      tunnel: { disabled: false, running: true, reachable: false, issue: 'dns-pending', pendingOrigin: origin } };
+    const current = { phase: 'running', instanceId: INSTANCE, bootId: BOOT, pid: 101, port: 8081,
+      config: {}, singleStatus: status };
+    let calls = 0;
+    const watcher = createTunnelWatchdog({ base: '/synthetic', context: () => current }, { platform: 'win32',
+      spawn(exe, args) {
+        assert(args.includes('--verify-single') && args.includes('--repair-tunnels') && !args.includes('--refresh-slot'));
+        calls++;
+        const child = new EventEmitter(); child.pid = 800; return child;
+      } });
+    for (const bad of [{ bootId: INSTANCE }, { instanceId: BOOT }, { port: 8082 },
+      { config: { tunnelProvider: 'none' } }, { config: { tunnelDomainMode: 'fixed' } }])
+      assert.equal(api.pendingQuickOrigin(status, { ...current, ...bad }), null);
+    for (const bad of [{ issue: 'rate-limited' }, { url: origin }, { pendingOrigin: 'https://example.org' },
+      { pendingOrigin: origin + '/k/private' }, { reachable: true }, { running: false }])
+      assert.equal(api.pendingQuickOrigin({ ...status, tunnel: { ...status.tunnel, ...bad } }, current), null);
+    assert.equal(watcher.request({ refreshRole: 'primary' }), false);
+    assert.equal(watcher.request(), true);
+    assert.equal(watcher.request(), false);
+    assert.equal(calls, 1);
+    watcher.stop();
+  });
+  await check('single check publishes only after the same gateway answers both probes', async () => {
+    const code = fs.readFileSync(path.join(__dirname, 'gateway-daemon.js'), 'utf8');
+    const daemon = code.slice(code.indexOf('async function runDaemon()'), code.indexOf('if (require.main === module)'));
+    const origin = 'https://pending.trycloudflare.com';
+    for (const scenario of ['healthy', 'still-down', 'changed-boot', 'disabled', 'became-managed', 'changed-origin']) {
+      let calls = 0, managed = false, saved = null, notified = null;
+      const config = {};
+      const status = { instanceId: INSTANCE, gateway: { port: 8081, bootId: BOOT, running: true },
+        tunnel: { disabled: false, running: true, reachable: false, issue: 'dns-pending', pendingOrigin: origin },
+        entries: {} };
+      const context = {
+        __filename: 'gateway-daemon.js', LOG_DIR: '/fixture', STATUS_FILE: 'status', path,
+        process: { argv: ['--repair-tunnels', '--verify-single', '--port', '8081', '--expected-boot', BOOT,
+          '--expected-instance', INSTANCE, '--expected-pid', '101'] },
+        cfg: { BASE: '/fixture', loadConfig: () => config },
+        createDaemonOperationLease: () => ({ checkpoint() {}, bindInstallation() {}, quiesce() {}, release() {} }),
+        log() {}, writeProbeState() {}, readAccessKey: () => 'fixture',
+        fs: { existsSync: () => managed, readFileSync: name => name === 'status' ? JSON.stringify(status) :
+          name.endsWith('instance.json') ? JSON.stringify({ instanceId: INSTANCE }) : 'fixture-secret' },
+        require: name => { assert.equal(name, './tunnel-state.js'); return api; },
+        probeGateway: async () => ++calls === 2 && scenario === 'changed-boot' ? null : { bootId: BOOT },
+        tunnel: { providerPolicy: () => ({ enabled: true }), probeUrl: async (url, timeout, options) => {
+          assert.equal(url, origin); assert.equal(options.expectedBootId, BOOT);
+          if (scenario === 'disabled') config.tunnelProvider = 'none';
+          if (scenario === 'became-managed') managed = true;
+          if (scenario === 'changed-origin') status.tunnel.pendingOrigin = 'https://other.trycloudflare.com';
+          return { ok: scenario !== 'still-down', ms: 24 };
+        } },
+        writeStatus: value => { saved = value; },
+        notifyUrlChange: async value => { notified = value; }
+      };
+      await require('node:vm').runInNewContext(daemon + '\nrunDaemon()', context);
+      assert.equal(notified, scenario === 'healthy' ? origin : null, scenario);
+      if (scenario === 'healthy') {
+        assert.equal(saved.entries.wan, origin + '/k/fixture#k=fixture-secret');
+        assert.equal(saved.tunnel.pendingOrigin, null);
+        assert.equal(saved.tunnel.reachable, true);
+      } else assert.equal(saved, null, scenario);
+    }
+  });
+  await check('single Quick cooldown admits one Windows retry with fresh process and gateway evidence', async () => {
+    const code = fs.readFileSync(path.join(__dirname, 'gateway-daemon.js'), 'utf8');
+    const daemon = code.slice(code.indexOf('async function runDaemon()'), code.indexOf('if (require.main === module)'));
+    const origin = 'https://single.trycloudflare.com';
+    for (const mode of ['ok', 'limited-again', 'early', 'stale-log', 'unknown', 'occupied', 'not-windows',
+      'gateway-changed', 'config-changed', 'managed', 'probe-down', 'wrong-boot', 'duplicate']) {
+      let calls = 0, launches = 0, managed = false, notified = null, published = 0;
+      const retryAt = Date.now() + (mode === 'early' ? 60000 : -1);
+      const config = { tunnelProvider: 'auto' };
+      const status = { instanceId: INSTANCE, gateway: { port: 8081, bootId: BOOT, running: true },
+        tunnel: { disabled: false, running: false, reachable: null, issue: 'rate-limited', retryAt }, entries: {} };
+      if (mode === 'wrong-boot') status.gateway.bootId = INSTANCE;
+      const platform = mode === 'not-windows' ? 'linux' : 'win32';
+      const target = { phase: 'running', instanceId: INSTANCE, bootId: BOOT, pid: 101, port: 8081,
+        config, singleStatus: status };
+      const watcher = createTunnelWatchdog({ base: '/test', context: () => target }, { platform,
+        spawn(exe, args) {
+          assert(args.includes('--retry-single') && !args.includes('--refresh-slot'));
+          return new EventEmitter();
+        } });
+      const due = !['not-windows', 'early', 'wrong-boot'].includes(mode);
+      assert.equal(watcher.request(), due, mode);
+      assert.equal(watcher.request(), false);
+      watcher.stop();
+      const adapter = { async list() {
+        if (mode === 'config-changed') config.tunnelProvider = 'none';
+        if (mode === 'managed') managed = true;
+        return { state: mode === 'unknown' ? 'unknown' : 'ok', processes: mode === 'occupied' ? [{ pid: 8 }] : [] };
+      } };
+      const context = {
+        __filename: 'gateway-daemon.js', LOG_DIR: '/fixture', STATUS_FILE: 'status', path,
+        process: { platform, argv: ['--repair-tunnels', '--retry-single', '--port', '8081', '--expected-boot', BOOT,
+          '--expected-instance', INSTANCE, '--expected-pid', '101'] },
+        cfg: { BASE: '/fixture', loadConfig: () => ({ ...config }), detectTunnelProviders: () => ({ cloudflared: '/fixture/cloudflared' }) },
+        createDaemonOperationLease: () => ({ checkpoint() {}, bindInstallation() {}, quiesce() {}, release() {} }),
+        log() {}, writeProbeState() {}, readAccessKey: () => 'fixture',
+        fs: { existsSync: () => managed, writeFileSync() {}, readFileSync: name => name === 'status' ? JSON.stringify(status) :
+          name.endsWith('instance.json') ? JSON.stringify({ instanceId: INSTANCE }) : 'fixture-secret' },
+        require: name => {
+          if (name === './tunnel-process.js') return { createProcessAdapter: () => adapter };
+          assert.equal(name, './tunnel-state.js'); return api;
+        },
+        probeGateway: async () => ++calls === 2 && mode === 'gateway-changed' ? null : { bootId: BOOT },
+        tunnel: { providerPolicy: () => ({ enabled: true }),
+          quickRateLimitUntil: () => mode === 'stale-log' ? retryAt - 5 :
+            launches && mode === 'limited-again' ? retryAt + 3600000 : retryAt,
+          startCloudflareQuick: async (exe, port, admission) => {
+            assert.equal(exe, '/fixture/cloudflared'); assert.equal(port, 8081);
+            admission.beforeMutation(); launches++;
+            return { url: mode === 'limited-again' ? null : origin };
+          },
+          probeUrl: async (url, timeout, options) => {
+            assert.equal(url, origin); assert.equal(options.expectedBootId, BOOT);
+            return { ok: mode !== 'probe-down', ms: 15 };
+          }
+        },
+        writeStatus: value => { Object.assign(status, value); if (value.entries.wan) published++; },
+        notifyUrlChange: async value => { notified = value; }
+      };
+      const invoke = () => require('node:vm').runInNewContext(daemon + '\nrunDaemon()', context);
+      await invoke();
+      if (mode === 'duplicate') await invoke();
+      const started = ['ok', 'duplicate', 'limited-again', 'probe-down'].includes(mode);
+      const success = mode === 'ok' || mode === 'duplicate';
+      assert.equal(launches, started ? 1 : 0, mode);
+      assert.equal(published, success ? 1 : 0, mode);
+      assert.equal(notified, success ? origin : null, mode);
+      if (mode === 'limited-again') assert.equal(status.tunnel.retryAt, retryAt + 3600000);
+      if (mode === 'probe-down') assert.equal(api.pendingQuickOrigin(status, target), origin);
+    }
   });
   console.log(`Dual tunnel runtime: ${passes} synthetic groups passed.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

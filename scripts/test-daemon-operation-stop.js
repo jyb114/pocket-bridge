@@ -35,7 +35,7 @@ function fixture({ statusOnly = false, realTunnel = false } = {}) {
     ensureInstanceIdentity() { state.identityCreates++; return { instanceId: INSTANCE }; },
     loadConfig: () => state.config || ({ tunnelDomainMode: 'dynamic', tunnelProvider: 'cloudflare-quick' }),
     detectNetwork: () => ({ lanV4: [] }), detectTunnelProviders: () => ({ cloudflared: path.join(base, 'cloudflared', 'cloudflared.exe') }) };
-  const fakeProcess = { argv: statusOnly ? ['node', 'gateway-daemon.js', '--status'] : ['node', 'gateway-daemon.js'],
+  const fakeProcess = { env: {}, argv: statusOnly ? ['node', 'gateway-daemon.js', '--status'] : ['node', 'gateway-daemon.js'],
     pid: 101, execPath: path.join(base, 'runtime', 'node.exe'), platform: 'win32', exitCode: 0, stdout: { write() {} },
     kill(pid, signal) { assert.equal(signal, 0, 'Only a fake liveness check is permitted'); return true; } };
   function child(pid = 501) {
@@ -120,6 +120,25 @@ function fixture({ statusOnly = false, realTunnel = false } = {}) {
     clock(value) { state.timerControl = value.set; state.timerClear = value.clear; } };
 }
 async function run() {
+  for (const [env, config, saved, goal] of [
+    [19749, 8080, null, 19750], [null, 19749, null, 19749], [null, 8080, 19749, 19749],
+    [null, 65535, 70000, 65535], [null, 8080, null, 8099]
+  ]) {
+    const probes = [];
+    const expected = { instanceId: 'fixture', pid: 27 };
+    const find = vm.runInNewContext('(' + daemonSource.slice(daemonSource.indexOf('async function findRunningGateway'), daemonSource.indexOf('async function startGateway')) + ')', {
+      PROXY_PORT_RANGE: [8080, 8099], process: { env: { DSH_GW_PORT: env } }, cfg: { loadConfig: () => ({ gatewayPort: config }) },
+      readGatewayPort: () => saved, probeGateway: async (port, timeout, identity) => {
+        assert.equal(identity, expected);
+        assert(port > 0 && port <= 65535);
+        probes.push(port);
+        return port === goal ? identity : null;
+      }
+    });
+    assert.equal((await find(expected)).port, goal);
+    assert.equal(probes.length, new Set(probes).size);
+    if (saved === goal) assert.deepEqual(probes, [goal]);
+  }
   await check('opt-in managed branch never enters legacy broad stop or single-tunnel discovery', async () => {
     const f = fixture(); f.state.config = { tunnelProvider: 'cloudflare-quick', tunnelBackup: { enabled: true } };
     await f.run(); assert.equal(f.state.dualCalls, 1); assert.equal(f.state.stopTunnels, 0);

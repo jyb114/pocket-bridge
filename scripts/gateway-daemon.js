@@ -354,7 +354,16 @@ function probeGateway(port, timeoutMs = 1500, expected = {}) {
 }
 
 async function findRunningGateway(expected = {}) {
-  for (let p = PROXY_PORT_RANGE[0]; p <= PROXY_PORT_RANGE[1]; p++) {
+  // Match the listener's 20-port fallback window. A port is only a hint:
+  // probeGateway still checks the installation and, during startup, the child PID.
+  const configured = Number(process.env.DSH_GW_PORT || cfg.loadConfig().gatewayPort || PROXY_PORT_RANGE[0]);
+  const ports = new Set([readGatewayPort()]);
+  if (Number.isSafeInteger(configured) && configured > 0 && configured <= 65535) {
+    for (let i = 0; i < 20 && configured + i <= 65535; i++) ports.add(configured + i);
+  }
+  for (let p = PROXY_PORT_RANGE[0]; p <= PROXY_PORT_RANGE[1]; p++) ports.add(p);
+  for (const p of ports) {
+    if (!Number.isSafeInteger(p) || p < 1 || p > 65535) continue;
     const info = await probeGateway(p, 1500, expected);
     if (info) return { port: p, info };
   }
@@ -474,11 +483,6 @@ function readTunnelUrl() {
   return null;
 }
 
-// 隧道可达性探测的实现放在 tunnel.js 里 —— 那边是正经模块，
-// 测试能直接 require 它来验「死地址判不通、活地址判得通」。
-// 留在这里的话是个脚本，require 一下就把守护进程整个跑起来了。
-const probeTunnelUrl = (url, timeoutMs) => tunnel.probeUrl(url, timeoutMs);
-
 /**
  * 连续探测失败了几次。
  *
@@ -557,7 +561,9 @@ function writeStatus(status) {
 // ── 主流程 ────────────────────────────────────────────────────────────────────
 async function runDaemon() {
   const wantStatusOnly = process.argv.includes('--status');
-  const repairOnly = process.argv.includes('--repair-tunnels');
+  const verifyOnly = process.argv.includes('--verify-single');
+  const retrySingle = process.argv.includes('--retry-single');
+  const repairOnly = retrySingle || verifyOnly || process.argv.includes('--repair-tunnels');
   const argument = name => { const at = process.argv.indexOf(name); return at < 0 ? null : process.argv[at + 1]; };
   const repairExpected = repairOnly ? { instanceId: argument('--expected-instance'), bootId: argument('--expected-boot'),
     pid: Number(argument('--expected-pid')), port: Number(argument('--port')) } : null;
@@ -631,6 +637,76 @@ async function runDaemon() {
     // the opt-in is later switched off. none still skips all public work.
     const dualConfig = cfg.loadConfig();
     const managedStateExists = fs.existsSync(path.join(LOG_DIR, 'tunnels.json'));
+    if (retrySingle) {
+      if (verifyOnly || process.platform !== 'win32' || managedStateExists || !tunnelPolicy.enabled) return;
+      const state = require('./tunnel-state.js');
+      const logFile = path.join(LOG_DIR, 'cloudflared.err.log');
+      const exe = cfg.detectTunnelProviders().cloudflared;
+      if (!exe) return;
+      const eligible = () => {
+        const saved = JSON.parse(fs.readFileSync(STATUS_FILE, 'utf8'));
+        if (fs.existsSync(path.join(LOG_DIR, 'tunnels.json')) ||
+            !state.quickRetryDue(saved, { ...repairExpected, config: cfg.loadConfig() }) ||
+            tunnel.quickRateLimitUntil(logFile) !== saved.tunnel.retryAt) return null;
+        return saved;
+      };
+      if (!eligible()) return;
+      const inventory = await require('./tunnel-process.js').createProcessAdapter().list({ exe });
+      if (inventory.state !== 'ok' || !Array.isArray(inventory.processes) || inventory.processes.length ||
+          !await probeGateway(port, 1500, repairExpected)) return;
+      checkpoint();
+      const saved = eligible();
+      if (!saved || cfg.detectTunnelProviders().cloudflared !== exe) return;
+      // Never enter the legacy stop/rebuild branch from a watchdog tick.
+      const retryAdmission = { ...tunnelAdmission, beforeMutation() {
+        checkpoint();
+        if (JSON.stringify(cfg.loadConfig()) !== JSON.stringify(dualConfig) ||
+            fs.existsSync(path.join(LOG_DIR, 'tunnels.json')))
+          throw Object.assign(Error('daemon-tunnel-policy-changed'), { code: 'daemon-tunnel-policy-changed' });
+      } };
+      const result = await tunnel.startCloudflareQuick(exe, port, retryAdmission);
+      retryAdmission.beforeMutation();
+      if (!await probeGateway(port, 1500, repairExpected)) return;
+      retryAdmission.beforeMutation();
+      const origin = state.quickOrigin(result.url);
+      const retryAt = origin ? null : tunnel.quickRateLimitUntil(logFile);
+      const limited = retryAt > Date.now();
+      Object.assign(saved.tunnel, { running: !!origin, reachable: origin ? false : null, pendingOrigin: origin,
+        issue: limited ? 'rate-limited' : 'probe-failed', retryAt: limited ? retryAt : null });
+      saved.updatedAt = new Date().toISOString();
+      if (origin) fs.writeFileSync(path.join(LOG_DIR, 'tunnel-target.txt'), String(port), 'utf8');
+      writeStatus(saved);
+      if (!origin) return;
+      // Hand the fresh address to the same verification path as delayed DNS.
+    }
+    // A periodic single-tunnel check cannot create or stop a tunnel. Recheck
+    // eligibility under the daemon lease after the probe and before publishing.
+    if (verifyOnly || retrySingle) {
+      if (managedStateExists || !tunnelPolicy.enabled) return;
+      const { pendingQuickOrigin } = require('./tunnel-state.js');
+      const snapshot = () => JSON.parse(fs.readFileSync(STATUS_FILE, 'utf8'));
+      const pending = status => pendingQuickOrigin(status, { ...repairExpected, config: cfg.loadConfig() });
+      const origin = pending(snapshot());
+      if (!origin) return;
+      const result = await tunnel.probeUrl(origin, 12000, { expectedBootId: repairExpected.bootId });
+      if (!result.ok || !await probeGateway(port, 1500, repairExpected)) return;
+      checkpoint();
+      const saved = snapshot();
+      if (pending(saved) !== origin || fs.existsSync(path.join(LOG_DIR, 'tunnels.json'))) return;
+      const key = readAccessKey();
+      if (!key) return;
+      const secret = fs.readFileSync(path.join(LOG_DIR, 'e2ee-secret.txt'), 'utf8').trim();
+      if (!secret) return;
+      Object.assign(saved.tunnel, { url: origin, pendingOrigin: null, issue: null, reachable: true,
+        probeMs: result.ms, probeError: null, probeFails: 0 });
+      saved.entries.wan = origin + '/k/' + key + '#k=' + secret;
+      if (!saved.entries.pairPage) saved.entries.pairPage = origin + '/pair';
+      saved.updatedAt = new Date().toISOString();
+      writeStatus(saved);
+      writeProbeState({ fails: 0, lastError: null, lastOkAt: saved.updatedAt });
+      notifyUrlChange(origin).catch(() => {});
+      return;
+    }
     if (tunnelPolicy.enabled && (dualConfig.tunnelBackup?.enabled === true || managedStateExists)) {
       managedCycle = true;
       const stateApi = require('./tunnel-state.js');
@@ -696,6 +772,10 @@ async function runDaemon() {
     // 的时候，电脑这边一片正常、日志写着「隧道已在运行」—— 实测栽过两次，
     // 都是二十多分钟后靠人工重建才恢复。这就是计划 E 说的
     // 「区分进程存活 / 公网可达 / 执行端可用」。
+    // An old address can still answer 204 after the desktop gateway has changed.
+    const probeTunnelUrl = (url, timeoutMs) => gateway?.info?.bootId
+      ? tunnel.probeUrl(url, timeoutMs, { expectedBootId: gateway.info.bootId })
+      : Promise.resolve({ ok: false, status: 0, error: 'gateway-identity-unavailable' });
     let tunnelDead = false;
     let tunnelProbe = null;
     if (tunnelUp && !tunnelStale) {
@@ -735,8 +815,8 @@ async function runDaemon() {
             }
           }
           tunnelProbe = probed;
-
           if (probed.ok) {
+            if (!wantStatusOnly) notifyUrlChange(tunnelUrl).catch(() => { });
             if (!wantStatusOnly) writeProbeState({ fails: 0, lastError: null, lastOkAt: new Date().toISOString() });
           } else {
             const why = probed.error || `HTTP ${probed.status}`;
@@ -746,7 +826,7 @@ async function runDaemon() {
             // 实测一晚上因此换了 8 次，使用者的书签一直在失效。
             // 按 5 分钟一轮算，5 次≈25 分钟持续不通才动手；真被回收的域名
             // 撑不了那么久，而偶发抖动根本到不了 5 次。
-            if (fails < 5) {
+            if (fails < 5 || !gateway?.info?.bootId) {
               log(`· 隧道进程在跑，但公网不可达（${why}）—— 已连续 ${fails}/5 次，`
                 + '继续观察（换地址会让所有书签失效，不轻易动手）');
             } else {
@@ -799,7 +879,7 @@ async function runDaemon() {
         // 而这恰恰是最常发生的一条路 —— 中间层端口一变（DSH 换端口、
         // 8080 被占），隧道就会被判定为过期并重启，然后换一个新地址。
         // 否则手机上的旧外网入口会失效。
-        notifyUrlChange(res.url).catch(() => { });
+        if (tunnelProbe.ok) notifyUrlChange(res.url).catch(() => { });
       } else {
         log('✗ 重启隧道失败，外网入口不可用（内网仍然可用）');
       }
@@ -824,11 +904,23 @@ async function runDaemon() {
       if (res.url) {
         log(`✓ 隧道就绪: ${res.url}`);
         try { fs.writeFileSync(tunnelTargetFile, String(port), 'utf8'); } catch (err) { }
-        notifyUrlChange(res.url).catch(() => { });
+        tunnelProbe = await probeTunnelUrl(res.url, 20000);
+        checkpoint();
+        if (tunnelProbe.ok) notifyUrlChange(res.url).catch(() => { });
       } else {
         log('✗ 所有隧道方案都不可用，外网入口关闭（内网仍然可用）');
       }
     }
+
+    // Retain the process for recovery. Never offer a failed route as a phone link.
+    const quickMode = publicTunnelPreference === 'cloudflare-quick' ||
+      (publicTunnelPreference !== 'cloudflare-named' && (dualConfig.tunnelDomainMode || 'dynamic') === 'dynamic');
+    const retryAt = tunnelPolicy.enabled && quickMode && !tunnelUrl
+      ? tunnel.quickRateLimitUntil(path.join(LOG_DIR, 'cloudflared.err.log')) : null;
+    const issue = retryAt > Date.now() ? 'rate-limited' :
+      tunnelProbe?.status === 0 && /\b(?:ENOTFOUND|EAI_AGAIN)\b/.test(tunnelProbe.error || '') ? 'dns-pending' :
+      tunnelProbe && !tunnelProbe.ok ? 'probe-failed' : null;
+    const offeredUrl = tunnelProbe?.ok && gateway?.info?.bootId ? tunnelUrl : null;
 
     // 3. 汇总写状态，供 UI / 脚本读取
     const key = readAccessKey();
@@ -851,13 +943,15 @@ async function runDaemon() {
       platform: process.platform,
       hostname: os.hostname(),
       gateway: {
-        port,
+        port, bootId: gateway?.info?.bootId,
         healthUrl: `http://127.0.0.1:${port}/__health`,
         running: !!gateway
       },
       tunnel: {
         provider: tunnelProvider,
-        url: tunnelUrl,
+        url: offeredUrl, issue, retryAt,
+        pendingOrigin: quickMode && tunnelProbe && !tunnelProbe.ok
+          ? require('./tunnel-state.js').quickOrigin(tunnelUrl) : null,
         // 「进程在不在」和「公网通不通」是**两件事**，分开报。
         // 混成一个布尔值正是这次要修的毛病：进程活着、地址是死的，
         // 界面上却显示「隧道正常」。
@@ -871,8 +965,8 @@ async function runDaemon() {
       },
       entries: {
         lan: lan.map((ip) => (key ? `http://${ip}:${port}/k/${key}${kfrag}` : `http://${ip}:${port}/`)),
-        wan: tunnelUrl && key ? `${tunnelUrl}/k/${key}${kfrag}` : tunnelUrl,
-        pairPage: lan.length ? `http://${lan[0]}:${port}/pair` : (tunnelUrl ? `${tunnelUrl}/pair` : null),
+        wan: offeredUrl && key ? `${offeredUrl}/k/${key}${kfrag}` : offeredUrl,
+        pairPage: lan.length ? `http://${lan[0]}:${port}/pair` : (offeredUrl ? `${offeredUrl}/pair` : null),
         pairCode: (() => {
           try { return fs.readFileSync(path.join(LOG_DIR, 'pair-code.txt'), 'utf8').trim(); }
           catch (err) { return null; }
@@ -888,7 +982,7 @@ async function runDaemon() {
     stopped = err.code === 'daemon-stop-requested';
     log(stopped ? '· Stop intent observed; no further daemon startup is admitted.' : `✗ 异常: ${err.message}`);
     const anotherOperation = !admission && err.code === 'daemon-operation-pending';
-    if (!wantStatusOnly && !stopped && !anotherOperation) {
+    if (!retrySingle && !verifyOnly && !wantStatusOnly && !stopped && !anotherOperation) {
       if (managedCycle) {
         // A blocked migration/reconciliation must not erase a still-working
         // primary's existing entry. New slot availability is read separately

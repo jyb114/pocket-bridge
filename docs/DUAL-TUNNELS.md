@@ -6,6 +6,34 @@ connections and other operating systems do not acquire an automatic backup.
 The computer console exposes the opt-in. Source configuration uses
 `"tunnelBackup": { "enabled": true }` alongside a supported Quick Tunnel policy.
 
+## If the phone cannot connect
+
+Keep the existing key. A network failure does not require a new pairing.
+If the backup has passed its public check and the phone is already paired
+there, open its saved address. If both links are unavailable, use a configured
+local HTTPS link on the same Wi-Fi or wait for service to return. Both
+public links share the computer, its network and the same provider.
+
+- **Waiting for DNS** means the address is still being checked. The managed
+  connection keeps trying the same hostname before it considers a replacement.
+- **Rate limited** means the provider refused a new Quick Tunnel. The bridge
+  waits about an hour before allowing another attempt. This delay is a local
+  retry policy. The provider may take longer to recover.
+- **Check connection** means the public check failed or ownership could not
+  be confirmed. Check the computer's internet connection and the desktop
+  status. Keep unrelated tunnel processes running.
+
+With a single Quick Tunnel, the desktop checks a pending hostname again
+about once a minute. This check cannot start or stop a tunnel. When a
+launch ends with HTTP 429 before issuing a hostname, Windows can retry
+after the cooldown. This requires the original gateway, a matching local
+diagnostic and confirmation that no tunnel from the installation is running.
+On other platforms, run the launcher again after the cooldown. Managed
+dual connections retry automatically when ownership checks pass.
+
+If an instruction was interrupted, check the conversation before sending
+it again. Refreshing the status does not resend it.
+
 ## What it provides
 
 Two separately owned `cloudflared` processes connect to the same existing

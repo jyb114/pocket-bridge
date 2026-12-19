@@ -1906,6 +1906,16 @@
       if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) return null;
       return { text: text, truncated: blob.size > MAX_TEXT_PREVIEW_BYTES };
     }
+    async function workspaceImage(blob, name) {
+      if (!blob.size || blob.size > 8 * 1024 * 1024 || !/\.(png|jpe?g|gif|webp)$/i.test(name)) return null;
+      var h = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+      var sig = String.fromCharCode.apply(null, h);
+      var mime = sig.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png' :
+        sig.startsWith('\xff\xd8\xff') ? 'image/jpeg' :
+        /^GIF8[79]a/.test(sig) ? 'image/gif' :
+        sig.startsWith('RIFF') && sig.slice(8) === 'WEBP' ? 'image/webp' : null;
+      return mime ? blob.slice(0, blob.size, mime) : null;
+    }
     function renderFilePreview() {
       var panel = document.getElementById('files-preview');
       if (!panel) {
@@ -1930,6 +1940,19 @@
       close.addEventListener('click', function () { state.filePreview = null; renderFilePreview(); });
       header.append(close);
       panel.append(header);
+      if (entry.image) {
+        panel.setAttribute('aria-label', entry.name);
+        title.textContent = entry.name;
+        var img = el('img', 'files-preview-image');
+        img.alt = entry.name;
+        img.style.cssText = 'display:block;max-width:100%;max-height:38vh;margin:8px auto;object-fit:contain';
+        img.onerror = function () { img.replaceWith(el('p', '', t('图片无法显示，可保存后打开。'))); };
+        img.src = entry.url;
+        var save = el('a', 'files-more', t('↓ 保存 ') + entry.name);
+        save.href = entry.url; save.download = entry.name;
+        panel.append(img, save);
+        return;
+      }
       if (!entry.preview) {
         panel.append(el('p', '', t('此文件不支持文本预览，可保存后打开。')));
         return;
@@ -1954,15 +1977,16 @@
       var result = await adapter.downloadFile({ sessionId: sessionId, path: path });
       if (!result || !result.blob || typeof result.blob.size !== 'number') throw new Error('download data missing');
       var fileName = label(result.name, name);
-      var preview = null;
-      try { preview = await textPreview(result.blob, fileName); } catch (_) { /* Download remains available if text decoding fails. */ }
+      var preview = null, image = null;
+      try { image = await workspaceImage(result.blob, fileName); } catch (_) { /* Save remains available. */ }
+      try { if (!image) preview = await textPreview(result.blob, fileName); } catch (_) { /* Download remains available if text decoding fails. */ }
       if (state.sessionId !== sessionId || state.contextVersion !== contextVersion || state.disposed) return false;
       if (state.downloadUrls.size >= 3) {
         var first = state.downloadUrls.keys().next().value;
         URL.revokeObjectURL(state.downloadUrls.get(first).url);
         state.downloadUrls.delete(first);
       }
-      state.downloadUrls.set(path, { url: URL.createObjectURL(result.blob), name: fileName, preview: preview });
+      state.downloadUrls.set(path, { url: URL.createObjectURL(image || result.blob), name: fileName, image: !!image, preview: preview });
       // ★ 把刚存下的那一条**返回出去**：图片预览要直接用它当 <img> 的地址。
       //   原来只返回 true，于是调用方还得再往 Map 里查一次（而且查的是"路径"，
       //   一不留神就把别人的图当自己的）。

@@ -232,6 +232,7 @@ async function checkStartupPublication() {
         loadConfig: () => ({ gatewayPort: 13245, enableLanAccess: true }) },
       fs, path, BASE: dir, LOG_DIR: logDir, server: {}, INSTANCE_ID: null, GATEWAY_BOOT_ID: 'fixture-boot',
       tunnelWatchdog: null, tunnelState: { readTunnelState: () => null },
+      readJsonFile(file) { assert.equal(file, path.join(logDir, 'status.json')); return null; },
       desktopLifecycle: { status: () => ({ phase: 'running' }) },
       gatewayListeners: null, PORT: 13245, TARGET_PORT: 13246, INTERNAL_HOST: 'fixture.local',
       process: { pid: 12345, env: {}, exit(code) { throw Object.assign(Error('fixture-startup-exit'), { exitCode: code }); } },
@@ -241,7 +242,7 @@ async function checkStartupPublication() {
           events.push('create-tunnel-watchdog');
           assert.equal(value.base, dir);
           assert.deepEqual(JSON.parse(JSON.stringify(value.context())), {
-            config: { gatewayPort: 13245, enableLanAccess: true }, managed: false,
+            config: { gatewayPort: 13245, enableLanAccess: true }, managed: false, singleStatus: null,
             phase: 'running', port: 13245, bootId: 'fixture-boot', instanceId: 'fixture-instance', pid: 12345
           });
           return { start() { events.push('tunnel-watchdog'); } };

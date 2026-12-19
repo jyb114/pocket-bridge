@@ -49,6 +49,23 @@ function readStatus() {
 }
 
 async function isolatedProbeChecks() {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'quick-test-'));
+  const file = path.join(dir, 'cloudflared.err.log');
+  const limited = 'quick tunnel provisioning failed with status 429: error code: 1015';
+  try {
+    fs.writeFileSync(file, limited + '\r\n');
+    const timestamp = Math.floor(fs.statSync(file).mtimeMs);
+    ok('terminal 429 delays another Quick start', tunnel.quickRateLimitUntil(file) === timestamp + 3600000);
+    ok('old log cannot classify this launch', tunnel.quickRateLimitUntil(file, timestamp + 2) === null);
+    for (const bad of ['HTTP 429', limited + '\nother error', 'https://example.trycloudflare.com\n' + limited,
+      'x'.repeat(16384) + '\n' + limited]) {
+      fs.writeFileSync(file, bad);
+      ok('ambiguous or oversized output does not establish rate limiting', tunnel.quickRateLimitUntil(file) === null);
+    }
+    fs.writeFileSync(file, limited);
+    fs.linkSync(file, path.join(dir, 'linked.log'));
+    ok('ignore linked logs', tunnel.quickRateLimitUntil(file) === null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   const ownedSockets = new Set();
   let status = 204, mode = 'status', probeBoot = null;
   const server = http.createServer((req, res) => {

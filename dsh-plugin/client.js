@@ -86,6 +86,10 @@ window.__ModuleLoader__.load({
         "zh": "上次启动时未找到可用的标准 Node.js 24+ 运行时。请安装 Node.js 24 或更高版本，重启 DSH 后再次点击“启动桥接”。DSH 桌面应用内置的运行时可能无法用于启动。",
         "es": "En el último intento de inicio no se encontró un entorno de ejecución genuino y utilizable de Node.js 24+. Instala Node.js 24 o posterior, reinicia DSH y vuelve a pulsar «Iniciar puente». Es posible que el entorno integrado en la aplicación de escritorio de DSH no sirva."
       },
+      "The gateway folder already contains files from an unverified installation. Select the original installation in plugin settings. Keep your existing files.": {
+        "zh": "网关目录中已有文件，无法确认安装来源。请在插件设置里选择原来的桥接安装目录，保留已有文件。",
+        "es": "Hay archivos de una instalación sin verificar en la carpeta de la pasarela. Selecciona la instalación original en los ajustes del complemento. Conserva los archivos."
+      },
       "The bridge is already starting or stopping. Refresh to check its progress; do not repeat the request.": {
         "zh": "桥接服务正在启动或停止。请刷新查看进度，不要重复发送请求。",
         "es": "El puente ya se está iniciando o deteniendo. Actualiza para comprobar el progreso; no repitas la solicitud."
@@ -647,6 +651,7 @@ window.__ModuleLoader__.load({
       'installation-not-configured': 'Select your Pocket Bridge installation in this plugin’s configuration, then refresh.',
       'node-24-required': 'The last start attempt found only an older Node.js runtime. Install genuine Node.js 24 or newer, restart DSH, then try Start bridge again.',
       'node-unavailable': 'The last start attempt could not find a usable genuine Node.js 24+ runtime. Install Node.js 24 or newer, restart DSH, then try Start bridge again. The DSH desktop app’s embedded runtime may not be usable.',
+      'managed-installation-conflict': 'The gateway folder already contains files from an unverified installation. Select the original installation in plugin settings. Keep your existing files.',
       'operation-pending': 'The bridge is already starting or stopping. Refresh to check its progress; do not repeat the request.',
       'operation-unconfirmed': 'The last operation was not confirmed. Refresh to check its state before retrying Start bridge; open desktop controls if available.',
       'start-unconfirmed': 'The bridge did not finish starting. Refresh before retrying Start bridge; open desktop controls if available.',

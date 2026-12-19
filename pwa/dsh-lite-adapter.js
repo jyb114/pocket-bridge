@@ -706,7 +706,8 @@
   function scheduleReconnect(epoch) {
     if (!live || epoch !== generation || backgrounded || reconnectTimer) return;
     if (!reconnectSince) reconnectSince = Date.now();
-    if (Date.now() - reconnectSince > 60000) {
+    var slowRetry = Date.now() - reconnectSince > 60000;
+    if (slowRetry && !workspaces.length && !activeSessionId) {
       live = false;
       settleSession(null, error('连接多次失败，请检查电脑或隧道后点重连。'));
       emit({ type: 'status', state: 'disconnected', userMessage: '连接多次失败，请检查电脑或隧道后点重连。' });
@@ -714,7 +715,9 @@
     }
     reconnecting = true;
     emit({ type: 'status', state: 'connecting', userMessage: '连接中断，正在自动恢复…' });
-    var delay = Math.min(8000, 500 * Math.pow(2, Math.min(reconnectCount++, 4)));
+    // Keep an established conversation available during a longer network outage.
+    // Only reopen read streams. Offline/hidden pages have no running retry timer.
+    var delay = slowRetry ? 20000 : Math.min(8000, 500 * Math.pow(2, Math.min(reconnectCount++, 4)));
     reconnectTimer = global.setTimeout(function () {
       reconnectTimer = null;
       openSocket(epoch, true);
@@ -893,6 +896,11 @@
     if (typeof global.addEventListener === 'function' && typeof global.removeEventListener === 'function') {
       networkHandler = function (event) {
         if (!live || generation !== epoch) return;
+        if (event.type === 'pagehide') {
+          if (!backgrounded) goBackground();
+          return;
+        }
+        if (event.type === 'pageshow' && (!event.persisted || !backgrounded)) return;
         if (event.type === 'offline') {
           if (networkDown) return;
           networkDown = true;
@@ -901,7 +909,8 @@
           emit({ type: 'status', state: 'connecting', userMessage: '连接中断，正在自动恢复…' });
           return;
         }
-        if (!networkDown && !reconnectTimer) return;
+        if (!networkDown && !reconnectTimer && !backgrounded) return;
+        if (event.type === 'pageshow' && global.navigator && global.navigator.onLine === false) return;
         networkDown = false;
         if (global.document && global.document.visibilityState === 'hidden') return;
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
@@ -909,6 +918,8 @@
       };
       global.addEventListener('offline', networkHandler);
       global.addEventListener('online', networkHandler);
+      global.addEventListener('pagehide', networkHandler);
+      global.addEventListener('pageshow', networkHandler);
     }
     await new Promise(function (resolve, reject) {
       initial = { resolve: resolve, reject: reject, timer: null };
@@ -929,6 +940,8 @@
     if (networkHandler) {
       global.removeEventListener('offline', networkHandler);
       global.removeEventListener('online', networkHandler);
+      global.removeEventListener('pagehide', networkHandler);
+      global.removeEventListener('pageshow', networkHandler);
     }
     networkHandler = null; networkDown = false;
     resumeHandler = null; hiddenAt = 0; reconnectSince = 0; reconnectCount = 0;

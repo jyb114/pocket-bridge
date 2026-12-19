@@ -23,6 +23,17 @@ function state(patch = {}, slot = {}) {
 }
 (async () => {
   for (const lang of ['zh', 'en', 'es']) {
+    for (const [issue, expected] of [['rate-limited', /Cloudflare/], ['dns-pending', /域名|resolved|resuelve/],
+      ['ownership-unconfirmed', /归属|ownership|verificar/]]) {
+      const primary = { phase: 'unavailable', issue, reachable: false };
+      const f = fixture([], { lang, data: { tunnels: state({ managed: true, primary }, primary) } });
+      const wan = f.box.children.find(card => card.className.includes('wan-card'));
+      assert.match(allText(wan), expected);
+      assert.match(allText(f.find('backup-tunnel-card')), expected);
+      assert.equal(buttons(wan)[0].disabled, true);
+      const g = fixture([], { lang, data: { tunnels: state({ managed: true, primary }) } });
+      assert.match(allText(g.box.children.find(card => card.className.includes('wan-card'))), /备用通道可用|backup is ready|alternativa está lista/);
+    }
     for (const patch of [{ enabled: false, requested: false }, { enabled: false, requested: true, supported: false, code: 'public-tunnels-disabled' },
       { enabled: false, requested: true, supported: false, code: 'dual-tunnel-platform-unsupported' }, { enabled: false, requested: true, supported: false, code: 'quick-tunnels-required' }]) {
       const f = fixture([], { lang, data: { tunnels: state(patch) } });

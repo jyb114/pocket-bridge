@@ -93,6 +93,40 @@ function createTunnelRuntime(options, dependencies = {}) {
     return after(adapter.inspect(slot.proof));
   }
 
+  // An early HTTP 429 can end a Quick Tunnel before Windows captures the PID.
+  // Only accept the terminal error from that specific, unadvertised generation.
+  function rateLimited(slot) {
+    const { outputFile } = quickLaunch(logDir, slot.role, slot.generation, port);
+    return !!tunnel.quickRateLimitUntil(outputFile, slot.startedAt - 5000, io);
+  }
+  async function holdOrRetireLimited(slot, executable) {
+    if (platform !== 'win32' || !['blocked', 'unavailable'].includes(slot.phase) ||
+        slot.proof || slot.reachable || slot.origin || slot.targetPort !== port ||
+        !Number.isSafeInteger(slot.startedAt) || slot.startedAt <= 0 ||
+        (slot.spawnUnconfirmed && !['tunnel-child-unconfirmed', 'quick-rate-limited'].includes(slot.code)) || !rateLimited(slot)) return false;
+    const retryAt = slot.startedAt + tunnel.QUICK_COOLDOWN_MS;
+    if (now() < retryAt) {
+      slot.retryAt = retryAt;
+      slot.code = 'quick-rate-limited';
+      persist();
+      return true;
+    }
+    if (!slot.spawnUnconfirmed) return false;
+    // A log can delay a retry, never authorize killing or adopting a process.
+    // Require fresh OS evidence and recheck the exact gateway before replacing.
+    const inventory = await after(adapter.list({ exe: executable }));
+    if (inventory.state !== 'ok' || !Array.isArray(inventory.processes)) return true;
+    const sibling = state.slots[slot.role === 'primary' ? 'backup' : 'primary'];
+    for (const child of inventory.processes) {
+      if (!sibling?.proof || sibling.proof.pid !== child.pid || sibling.proof.birth !== child.birth ||
+          (await inspectSlot(sibling)).state !== 'live') return true;
+    }
+    await localReady();
+    slot.spawnUnconfirmed = false;
+    slot.phase = 'unavailable';
+    return false;
+  }
+
   async function stopSlot(slot) {
     if (!slot.proof) {
       if (slot.phase === 'starting' || slot.spawnUnconfirmed) { block(slot, 'tunnel-child-unconfirmed'); return false; }
@@ -106,6 +140,16 @@ function createTunnelRuntime(options, dependencies = {}) {
     }
     slot.proof = null; slot.origin = null; slot.reachable = false; slot.checkedAt = null;
     return true;
+  }
+
+  function earlyExit(slot, confirmed) {
+    const limited = rateLimited(slot);
+    if (limited) {
+      slot.retryAt = slot.startedAt + tunnel.QUICK_COOLDOWN_MS;
+      slot.code = 'quick-rate-limited';
+    }
+    if (confirmed) persist();
+    else block(slot, limited ? 'quick-rate-limited' : 'tunnel-child-unconfirmed');
   }
 
   async function launch(role, slot, executable, allowPrimaryStart) {
@@ -135,7 +179,7 @@ function createTunnelRuntime(options, dependencies = {}) {
       const ready = admission.observeSpawn(child, 'tunnel'); child.unref(); await after(ready);
       const proof = await after(adapter.capture(child.pid, { exe: executable, args, role,
         generation: next.generation, logFile, configFile }));
-      if (!proof) { block(next, 'tunnel-child-unconfirmed'); return; }
+      if (!proof) { earlyExit(next, false); return; }
       next.proof = proof; next.spawnUnconfirmed = false; persist();
     } catch (error) {
       if (error.code === 'daemon-spawn-unverified' && spawnFailed && !child?.pid) {
@@ -155,7 +199,7 @@ function createTunnelRuntime(options, dependencies = {}) {
       if (/^daemon-/.test(error.code || '')) throw error;
       if (!child) { next.phase = 'unavailable'; next.spawnUnconfirmed = false;
         next.retryAt = now() + nextDelay(next.rebuilds); persist(); return; }
-      block(next, 'tunnel-child-unconfirmed'); return;
+      earlyExit(next, false); return;
     } finally { if (fd !== undefined) io.closeSync(fd); }
 
     const deadline = now() + 60000;
@@ -165,7 +209,7 @@ function createTunnelRuntime(options, dependencies = {}) {
       if (inspected.state !== 'live') {
         if (inspected.state === 'unknown') block(next, 'tunnel-owner-unconfirmed');
         else { next.proof = null; next.spawnUnconfirmed = false; next.phase = 'unavailable';
-          next.retryAt = now() + nextDelay(next.rebuilds); persist(); }
+          next.retryAt = now() + nextDelay(next.rebuilds); earlyExit(next, true); }
         return;
       }
       try {
@@ -200,7 +244,8 @@ function createTunnelRuntime(options, dependencies = {}) {
       slot.phase = 'ready'; slot.failures = 0; slot.rebuilds = 0; slot.retryAt = null; slot.code = null;
     } else {
       slot.phase = 'unreachable'; slot.failures = (slot.failures || 0) + 1;
-      slot.code = 'public-probe-failed';
+      slot.code = result.status === 0 && /\b(?:ENOTFOUND|EAI_AGAIN)\b/.test(result.error || '')
+        ? 'public-dns-pending' : 'public-probe-failed';
     }
     persist(); return slot.reachable;
   }
@@ -295,12 +340,18 @@ function createTunnelRuntime(options, dependencies = {}) {
           slot.retryAt && now() < slot.retryAt) continue;
       const inspected = await inspectSlot(slot);
       if (inspected.state === 'unknown') { block(slot, 'tunnel-owner-unconfirmed'); continue; }
+      if (await holdOrRetireLimited(slot, executable)) continue;
       let replace = inspected.state === 'exited' || (slot.targetPort || state.port) !== port || refreshRole === role;
       if (!replace && slot.origin) {
         const age = now() - Number(slot.checkedAt);
         if (slot.verifiedBootId === options.bootId && slot.checkedAt && age >= 0 && age < CHECK_INTERVAL_MS) continue;
         if (await checkHealth(slot)) continue;
-        replace = slot.failures >= FAILURE_THRESHOLD && now() - (slot.startedAt || 0) >= START_GRACE_MS;
+        // Keep probing once per cycle while DNS is pending. A missing DNS answer
+        // alone cannot tell us whether the child has lost its registration.
+        const grace = slot.code === 'public-dns-pending'
+          ? Math.min(1800000, 300000 * 2 ** Math.min(Math.max((slot.rebuilds || 1) - 1, 0), 3))
+          : START_GRACE_MS;
+        replace = slot.failures >= FAILURE_THRESHOLD && now() - (slot.startedAt || 0) >= grace;
       } else if (!replace && !slot.origin) {
         replace = now() - (slot.startedAt || 0) >= START_GRACE_MS;
       }

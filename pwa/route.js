@@ -153,6 +153,8 @@
 
 
   function paint() {
+    // WebKit can report a network change before the document has a body.
+    if (!document.body) return;
     // An early network event can arrive before the document body exists.
     if (!document.body) return;
     var el = badge();
@@ -539,6 +541,7 @@
   }
 
   function boot() {
+    if (!document.body) return;
     paint();
     refreshStandby();
     loadBalance(false);

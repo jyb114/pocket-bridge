@@ -4,7 +4,7 @@
 // already-running gateway boot; it has no permission to resurrect a gateway.
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { backupPolicy } = require('./tunnel-state.js');
+const { backupPolicy, pendingQuickOrigin, quickRetryDue } = require('./tunnel-state.js');
 const INTERVAL_MS = 60000;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
@@ -27,8 +27,12 @@ function createTunnelWatchdog({ base, context, onError = () => {} }, dependencie
     if (closed) return false;
     const current = context();
     const policy = backupPolicy(current?.config, platform);
-    if (!current || current.phase !== 'running' || !policy.supported ||
-        !policy.enabled && !retireBackup && current.managed !== true || current.config?.tunnelProvider === 'none' ||
+    const verifyOnly = current && !current.managed && !refreshRole && !retireBackup &&
+      !!pendingQuickOrigin(current.singleStatus, current);
+    const retrySingle = platform === 'win32' && current && !current.managed && !refreshRole && !retireBackup &&
+      quickRetryDue(current.singleStatus, current);
+    if (!current || current.phase !== 'running' || (!policy.supported && !verifyOnly) ||
+        (!policy.enabled && !retireBackup && current.managed !== true && !verifyOnly && !retrySingle) || current.config?.tunnelProvider === 'none' ||
         !UUID.test(current.instanceId || '') || !UUID.test(current.bootId || '') ||
         !Number.isSafeInteger(current.port) || current.port < 1 || current.port > 65535 ||
         !Number.isSafeInteger(current.pid) || current.pid < 1 ||
@@ -45,6 +49,8 @@ function createTunnelWatchdog({ base, context, onError = () => {} }, dependencie
     }
     const args = [path.join(base, 'scripts', 'gateway-daemon.js'), '--repair-tunnels', '--port', String(current.port),
       '--expected-instance', current.instanceId, '--expected-boot', current.bootId, '--expected-pid', String(current.pid)];
+    if (verifyOnly) args.push('--verify-single');
+    if (retrySingle) args.push('--retry-single');
     if (refreshRole) args.push('--refresh-slot', refreshRole);
     try {
       const child = spawnChild(executable, args, { cwd: base, windowsHide: true, detached: false, stdio: 'ignore' });

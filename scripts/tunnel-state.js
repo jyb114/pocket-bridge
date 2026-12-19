@@ -23,15 +23,45 @@ function quickOrigin(value) {
   } catch (_) { return null; }
 }
 
-function backupPolicy(config = {}, platform = process.platform) {
+function quickPolicy(config = {}) {
   const provider = config.tunnelProvider === undefined ? 'auto' : config.tunnelProvider;
   const allowed = ['auto', 'cloudflare', 'cloudflare-quick'].includes(provider);
   const quick = allowed && (provider === 'cloudflare-quick' || (config.tunnelDomainMode || 'dynamic') === 'dynamic');
+  return { quick, provider };
+}
+
+function backupPolicy(config = {}, platform = process.platform) {
+  const { quick, provider } = quickPolicy(config);
   const supported = quick && platform === 'win32';
   return { enabled: config.tunnelBackup?.enabled === true && supported, supported,
     requested: config.tunnelBackup?.enabled === true,
     code: provider === 'none' ? 'public-tunnels-disabled' : !quick ? 'quick-tunnels-required' :
       platform !== 'win32' ? 'dual-tunnel-platform-unsupported' : null };
+}
+
+function matchesQuickBoot(status, { config, bootId, instanceId, port }) {
+  return !!(bootId && instanceId && config && status?.instanceId === instanceId &&
+    status.gateway?.bootId === bootId && status.gateway.port === port && status.gateway.running === true &&
+    !config.tunnelBackup?.enabled && quickPolicy(config).quick && status.tunnel?.disabled === false &&
+    !status.tunnel.url && !status.entries?.wan);
+}
+
+// A retry may start one new process only after the provider declined a launch
+// without issuing a hostname. The daemon independently verifies the log and OS.
+function quickRetryDue(status, current, now = Date.now()) {
+  const slot = status?.tunnel;
+  return matchesQuickBoot(status, current) && slot.issue === 'rate-limited' && slot.running === false &&
+    slot.reachable == null && !slot.pendingOrigin && Number.isSafeInteger(slot.retryAt) &&
+    slot.retryAt > 0 && slot.retryAt <= now;
+}
+
+// A delayed DNS answer must not leave a healthy single tunnel hidden forever.
+// Limit background checks to the Quick hostname recorded by this exact boot.
+function pendingQuickOrigin(status, { config, bootId, instanceId, port }) {
+  const tunnel = status?.tunnel;
+  if (!matchesQuickBoot(status, { config, bootId, instanceId, port }) || !tunnel.running ||
+      tunnel.reachable !== false || tunnel.url || !['dns-pending', 'probe-failed'].includes(tunnel.issue)) return null;
+  return quickOrigin(tunnel.pendingOrigin);
 }
 
 function regularParents(file, io = fs) {
@@ -117,6 +147,11 @@ function publicTunnelState(state, { config = {}, now = Date.now(), platform = pr
     return {
       phase: !slotEnabled ? 'disabled' : state?.invalid || !distinct ? 'blocked' : slot?.phase === 'ready' && (!fresh || !current) ? 'unreachable' : slot?.phase || 'starting',
       generation: GENERATION.test(slot?.generation || '') ? slot.generation : null,
+      issue: !slotEnabled || ready || state?.invalid ? null :
+        slot?.code === 'public-dns-pending' ? 'dns-pending' :
+        slot?.code === 'quick-rate-limited' && slot.retryAt > now ? 'rate-limited' :
+        slot?.code === 'public-probe-failed' ? 'probe-failed' :
+        slot?.phase === 'blocked' ? 'ownership-unconfirmed' : null,
       origin: ready ? origin : null,
       url: ready ? origin + '/dsh-lite' : null,
       reachable: ready,
@@ -129,5 +164,5 @@ function publicTunnelState(state, { config = {}, now = Date.now(), platform = pr
     primary: project('primary'), backup: project('backup') };
 }
 
-module.exports = { FRESHNESS_MS, ROLES, GENERATION, quickOrigin, backupPolicy, readTunnelState,
+module.exports = { FRESHNESS_MS, ROLES, GENERATION, quickOrigin, pendingQuickOrigin, quickRetryDue, backupPolicy, readTunnelState,
   writeTunnelState, publicTunnelState, validState };

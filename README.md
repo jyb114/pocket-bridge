@@ -10,7 +10,9 @@ Pocket Bridge is independent and unofficial. It is not affiliated with or endors
 
 Other community phone clients and plugins exist, including [DSH Mobile Remote](https://github.com/april-jk/dsh-mobile-plugin), [dsh-mobile](https://github.com/saya-ch/dsh-mobile), and [dsh-Remote](https://github.com/Blank-not-black/dsh-Remote). Pocket Bridge focuses on a small browser interface, a Windows installer, bounded thumbnail-first image viewing, protected content transport and exact-version compatibility reporting. Its optional plugin reuses an identified gateway and exposes actionable local diagnostics. Consult each project's own platform, protocol and security requirements before choosing it.
 
-## Preview 24
+## Preview 25
+
+Wait for the desktop to verify the phone link. If the address is still resolving, leave the bridge running and keep your key. The desktop checks the address again. If you already paired a backup, use its saved link. See [connection recovery](docs/DUAL-TUNNELS.md).
 
 Refresh the existing phone page. If you just updated your own computer and the phone asks you to verify the change, approve the update once. Keep your pairing data. If the change was unexpected, check the computer first.
 
@@ -50,11 +52,11 @@ Workspace image paths use the conversation's real DSH workspace boundary. An out
 5. Copy the complete HTTPS phone connection link. Keep its access key and `#k=` fragment private.
 6. Open the link on the phone. Select a project and conversation, or add a computer folder and create one. The host computer must remain awake and connected.
 
-### Preview 24 downloads
+### Preview 25 downloads
 
-- [Windows x64 installer](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.24/PocketBridge-1.0.0-preview.24-win-x64-Setup.exe) (unsigned)
-- [DSH plugin archive](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.24/pocket-bridge-1.0.0-preview.24.tgz) and [installation instructions](docs/DSH-PLUGIN.md)
-- [SHA-256 checksums](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.24/SHA256SUMS.txt) and [release notes](RELEASE_NOTES.md)
+- [Windows x64 installer](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.25/PocketBridge-1.0.0-preview.25-win-x64-Setup.exe) (unsigned)
+- [DSH plugin archive](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.25/pocket-bridge-1.0.0-preview.25.tgz) and [installation instructions](docs/DSH-PLUGIN.md)
+- [SHA-256 checksums](https://github.com/jyb114/pocket-bridge/releases/download/v1.0.0-preview.25/SHA256SUMS.txt) and [release notes](RELEASE_NOTES.md)
 
 The [community listing](https://awesome-dsh-plugin.com/p/jyb114/pocket-bridge/) has its own review cycle. Check the version in the install link. The GitHub archive works independently of the npm-backed Discover index. Installing from GitHub does not require an npm publisher account.
 

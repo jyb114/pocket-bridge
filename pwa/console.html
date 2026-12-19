@@ -928,15 +928,17 @@ function renderEntries(e) {
     // This is link readiness, not a claim that a live connection has succeeded.
     // Unusable addresses cannot reach phone content through a plaintext fallback.
     var encOk = !!dshLiteAddress(url);
+    var warning = kind === 'wan-card' && !!hint;
     el.innerHTML = '<div class="access-head"><div><span class="access-kicker">' + esc(subtitle) +
       '</span><h3>' + esc(title) + '</h3></div>' +
-      '<span class="enctag" style="font-size:12px;padding:2px 8px;border-radius:999px;' +
+      (warning ? '' : '<span class="enctag" style="font-size:12px;padding:2px 8px;border-radius:999px;' +
       'margin-right:6px;white-space:nowrap;' +
       (encOk ? 'background:#12341f;color:#8ce0a8' : 'background:#3a2a12;color:#ffb454') + '">' +
-      (encOk ? t('加密') : t('手机不可用')) + '</span>' +
+      (encOk ? t('加密') : t('手机不可用')) + '</span>') +
       '<span class="access-state ' + state.tone + '">' +
-      esc(state.label) + '</span></div><div class="address-preview" title="' + esc(maskedEntry(url)) + '">' +
-      esc(maskedEntry(url) || t('尚未就绪')) + '</div><p class="access-note">' + esc(note) + '</p>';
+      esc(state.label) + '</span></div>' +
+      (warning ? '' : '<div class="address-preview" title="' + esc(maskedEntry(url)) + '">' +
+      esc(maskedEntry(url) || t('尚未就绪')) + '</div>') + '<p class="access-note">' + esc(note) + '</p>';
     return el;
   }
   function addButton(el, label, tone, fn) { el.appendChild(mkBtn(label, tone || '', fn)); }
@@ -967,21 +969,42 @@ function renderEntries(e) {
 
   var wan = items.filter(function (item) { return item.kind === 'wan'; })[0], wanUrl = wan && wan.url;
   var wanLite = wan && wan.phoneUrl;
+  function connectionHint(issue) {
+    if (issue === 'dns-pending') return t('域名解析中，暂时无法连接。请保留原地址，稍后再试。');
+    if (issue === 'rate-limited') return t('Cloudflare 暂时限制了新地址申请。请保留原密钥，约一小时后再试。');
+    if (issue === 'ownership-unconfirmed') return t('无法确认隧道进程归属。为保护已有连接，已暂停重建。请在电脑上检查桥接服务。');
+    if (issue === 'probe-failed') return t('公网检查未通过。请检查电脑网络，稍后刷新状态。');
+    return '';
+  }
+  var slots = state.data && state.data.tunnels;
+  var issue = managedTunnels ? slots && slots.primary && slots.primary.issue : tunnelState.issue;
+  var hint = !publicDisabled && !wanUrl ? connectionHint(issue) : '';
+  var problemLabel = issue === 'dns-pending' ? t('等待解析') : issue === 'rate-limited' ? t('申请受限') : t('检查连接');
   var wanCard = card('wan-card', t('外网临时通道'), publicDisabled ? t('公网隧道') : 'TRY CLOUDFLARE', wanUrl,
-    { tone: wanLite ? 'good' : 'warn', label: publicDisabled ? t('启动已禁用') : wanLite ? t('可用') : (wanUrl ? t('手机不可用') : tunnelState.running === true ? t('建立中') : t('尚未就绪')) },
+    { tone: wanLite ? 'good' : 'warn', label: hint ? problemLabel : publicDisabled ? t('启动已禁用') : wanLite ? t('可用') : (wanUrl ? t('手机不可用') : tunnelState.running === true ? t('建立中') : t('尚未就绪')) },
     publicDisabled ? t('公网隧道的启动和探测已禁用。这不代表已有隧道已停止，也不会撤销旧链接的访问权限。') : wanUrl && !wanLite ? t('手机需要带有效密钥的 HTTPS 隧道链接。请刷新地址；仍不可用时，换新地址和密钥。') :
-      t('无需注册即可在外网使用。地址不是永久的，重建后旧地址会失效。'));
+      hint || t('无需注册即可在外网使用。地址不是永久的，重建后旧地址会失效。'));
   var notice = document.createElement('div'); notice.className = 'tunnel-notice';
   if (managedTunnels) notice.textContent = t('主备通道自动修复时不会推送新的恢复链接。请在手机上保存已验证的备用地址；地址变更后，请在电脑控制台检查当前地址并重新保存。');
   else notice.innerHTML = t('<b>地址变更后：</b>手机已开启系统通知的，会自动收到新的恢复链接；没开启的，在手机页面点一次“开启系统通知”。');
-  if (!publicDisabled) wanCard.appendChild(notice);
+  if (!publicDisabled && !hint) wanCard.appendChild(notice);
   var wanActs = document.createElement('div'); wanActs.className = 'access-actions';
   addEntryButtons(wanActs, wanLite, t('外网临时通道'));
   if (wanLite) addButton(wanActs, t('复制 DSH 轻量版地址'), '', function () { if (!addressChanging && currentManagedPrimary(wanLite)) copy(wanLite, t('DSH 轻量版地址')); });
   addButton(wanActs, t('刷新当前地址'), '', function () { homeOperation(t('正在刷新当前外网地址…')); load(); });
-  addButton(wanActs, t('更换密钥'), '', function () { homeMutate('key'); });
-  if (!publicDisabled) addButton(wanActs, t('换新地址和密钥'), '', function () { homeMutate('renew'); });
-  wanCard.appendChild(wanActs); box.appendChild(wanCard);
+  wanCard.appendChild(wanActs);
+  var keyActs = wanActs;
+  if (hint) {
+    var details = document.createElement('details'), summary = document.createElement('summary');
+    summary.textContent = t('密钥管理');
+    details.appendChild(summary);
+    keyActs = document.createElement('div'); keyActs.className = 'access-actions';
+    details.appendChild(keyActs);
+    wanCard.appendChild(details);
+  }
+  addButton(keyActs, t('更换密钥'), '', function () { homeMutate('key'); });
+  if (!publicDisabled) addButton(keyActs, t('换新地址和密钥'), '', function () { homeMutate('renew'); });
+  box.appendChild(wanCard);
   // Optional second public connection. Do not infer reachability or phone
   // preparation from an existing primary cookie or a running child process.
   var tunnels = state.data && state.data.tunnels;
@@ -1011,6 +1034,18 @@ function renderEntries(e) {
       !tunnels.supported ? '备用通道仅支持 Windows 上的动态 Cloudflare Quick 隧道。' :
       !tunnels.enabled ? '备用通道默认关闭，可按需开启。' : backupUrl ? '备用通道已通过外部连通检查；手机登录与加密准备仍需单独完成。' :
         '正在等待已验证可达的备用地址。');
+    if (tunnels.enabled && !backupUrl && backupSlot.issue) {
+      backupStatus.textContent = connectionHint(backupSlot.issue) || backupStatus.textContent;
+    }
+    if (hint && backupUrl) {
+      notice.textContent = t('备用通道可用。已配对的手机可以打开收藏的备用地址。');
+      addButton(wanActs, t('查看备用地址'), 'primary', function () {
+        if (!currentBackupCard() || backupCopy.disabled || Date.now() - backupSlot.checkedAt > 180000) return load();
+        backupCard.scrollIntoView({ block: 'center' });
+        backupCopy.focus();
+      });
+      wanCard.appendChild(notice);
+    }
     var backupRisk = document.createElement('p'); backupRisk.className = 'access-note';
     backupRisk.textContent = t('开启后会增加一条 Cloudflare 公网连接。主备仍共用电脑、网络和服务商，不能消除共同故障。');
     var backupActions = document.createElement('div'); backupActions.className = 'access-actions';
@@ -2570,6 +2605,16 @@ if (window.DshI18n && window.DshI18n.register) {
     '私有网络': { en: 'Private network', es: 'Red privada' },
     '已配置 · 请验证': { en: 'Configured · verify connection', es: 'Configurado · verifica la conexión' },
     '通过已配置的私有网络连接；请在手机上验证连通性。': { en: 'Use the configured private network; verify connectivity on your phone.', es: 'Usa la red privada configurada; verifica la conexión en tu teléfono.' },
+    '域名解析中，暂时无法连接。请保留原地址，稍后再试。': { en: 'The address has not resolved yet. Keep the current link and try again later.', es: 'La dirección aún no se resuelve. Conserva el enlace y vuelve a intentarlo más tarde.' },
+    'Cloudflare 暂时限制了新地址申请。请保留原密钥，约一小时后再试。': { en: 'Cloudflare has limited new addresses. Keep your key and try again in about an hour.', es: 'Cloudflare ha limitado las nuevas direcciones. Conserva tu clave y vuelve a intentarlo en una hora.' },
+    '无法确认隧道进程归属。为保护已有连接，已暂停重建。请在电脑上检查桥接服务。': { en: 'Tunnel ownership could not be verified. Recovery paused to protect existing connections. Check the gateway on your computer.', es: 'No se pudo verificar el proceso del túnel. La recuperación se pausó para proteger las conexiones. Revisa el servicio en tu equipo.' },
+    '公网检查未通过。请检查电脑网络，稍后刷新状态。': { en: 'The public connection check failed. Check your computer network and refresh the status later.', es: 'Falló la comprobación pública. Revisa la red del equipo y actualiza el estado más tarde.' },
+    '备用通道可用。已配对的手机可以打开收藏的备用地址。': { en: 'The backup is ready. On a paired phone, open your saved backup link.', es: 'La conexión alternativa está lista. Abre el enlace alternativo guardado en el teléfono vinculado.' },
+    '等待解析': { en: 'Waiting for DNS', es: 'Esperando al DNS' },
+    '申请受限': { en: 'Rate limited', es: 'Límite temporal' },
+    '检查连接': { en: 'Check connection', es: 'Revisar conexión' },
+    '密钥管理': { en: 'Manage keys', es: 'Gestionar claves' },
+    '查看备用地址': { en: 'View backup link', es: 'Ver enlace alternativo' },
     '建立中': { en: 'Connecting', es: 'Conectando' },
     '无需注册即可在外网使用。地址不是永久的，重建后旧地址会失效。': { en: 'Use it from outside without signing up. The address is temporary; rebuilding it invalidates the old one.', es: 'Úsalo desde fuera sin registrarte. La dirección es temporal; al reconstruirla, la anterior deja de funcionar.' },
     '<b>地址变更后：</b>手机已开启系统通知的，会自动收到新的恢复链接；没开启的，在手机页面点一次“开启系统通知”。': { en: '<b>When the address changes:</b> with system notifications on, your phone gets the new recovery link automatically; without them, tap “Enable system notifications” once on the phone page.', es: '<b>Cuando cambie la dirección:</b> con las notificaciones del sistema activadas, el teléfono recibe solo el nuevo enlace de recuperación; si no lo están, toca una vez “Activar notificaciones del sistema” en la página del teléfono.' },

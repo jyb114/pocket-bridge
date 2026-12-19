@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-preview.25 - Connection recovery and image previews
+
+- Restore phone conversations after the browser resumes. Keep retrying during longer interruptions without replaying messages.
+- Preview supported workspace images in Files and save the original from the preview.
+
+- Verify public addresses against the running gateway before sharing them. Check pending addresses again without starting another tunnel.
+- Recognize the gateway on custom and fallback ports. Keep local phone pairing on the mobile interface.
+- Back off after a rate limit and recheck ownership before retrying on Windows.
+- Show the cause of a temporary connection failure and guide users to a verified backup.
+
 ## 1.0.0-preview.24 - Mobile update recovery
 
 - On some phones, approving an update could leave the conversation stuck on a component error. The phone now gives the main script high priority without preloading the previous warning.
